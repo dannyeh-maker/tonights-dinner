@@ -5,6 +5,7 @@ import {
   WEEKDAYS,
 } from './recipes.js';
 
+const APP_VERSION = 'v1.6';
 const STORAGE_KEY = 'tonights_dinner_proto_v1';
 
 const WHEEL_PALETTE = [
@@ -1911,6 +1912,46 @@ function initPWA() {
         waitingWorker.postMessage({ type: 'SKIP_WAITING' });
       } else {
         window.location.reload();
+      }
+    });
+  }
+
+  const versionText = document.getElementById('appVersionText');
+  if (versionText) {
+    versionText.textContent = `今晚煮什麼？ ${APP_VERSION} · ${BUILTIN_RECIPES.length} 道內建食譜`;
+  }
+
+  const checkUpdateBtn = document.getElementById('checkUpdateBtn');
+  if (checkUpdateBtn) {
+    checkUpdateBtn.addEventListener('click', async () => {
+      haptic(8);
+      if (!('serviceWorker' in navigator)) {
+        window.location.reload();
+        return;
+      }
+      checkUpdateBtn.disabled = true;
+      checkUpdateBtn.textContent = '檢查中…';
+      try {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (!reg) {
+          showToast(`目前版本：${APP_VERSION}`);
+          return;
+        }
+        await reg.update();
+        if (reg.waiting) {
+          waitingWorker = reg.waiting;
+          updateBanner?.classList.remove('hidden');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else if (reg.installing) {
+          showToast('正在下載新版本，請稍候…');
+        } else {
+          showToast(`✅ 目前已經是最新版本（${APP_VERSION}）！`);
+        }
+      } catch {
+        showToast('目前無法連線檢查更新，請確認網路狀態');
+      } finally {
+        checkUpdateBtn.disabled = false;
+        checkUpdateBtn.textContent = '🔄 檢查更新';
       }
     });
   }
