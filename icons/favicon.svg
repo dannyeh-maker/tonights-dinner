@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F1885E"/>
+      <stop offset="100%" stop-color="#D4522E"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="46%" r="48%">
+      <stop offset="0%" stop-color="#FFE6C7" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#FFE6C7" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="230" fill="url(#glow)"/>
+  <!-- Skillet Handle -->
+  <rect x="336" y="330" width="108" height="36" rx="18" transform="rotate(42 360 348)" fill="#2D221C"/>
+  <!-- Skillet Outer Rim -->
+  <circle cx="238" cy="242" r="144" fill="#2D221C"/>
+  <!-- Skillet Inner Pan -->
+  <circle cx="238" cy="242" r="122" fill="#463830"/>
+  <!-- Sunny-side-up Egg White -->
+  <path d="M238 150 C286 148 326 184 328 232 C330 278 296 320 246 326 C198 332 150 302 146 250 C142 200 184 152 238 150 Z" fill="#FFF9F0"/>
+  <!-- Egg Yolk -->
+  <circle cx="244" cy="240" r="44" fill="#F2A92C"/>
+  <circle cx="244" cy="240" r="36" fill="#F8BD41"/>
+  <ellipse cx="230" cy="226" rx="11" ry="6" transform="rotate(-30 230 226)" fill="#FFF4CF" opacity="0.9"/>
+  <!-- Fresh Herb Leaf -->
+  <path d="M286 190 C310 166 340 168 346 192 C322 206 298 206 286 190 Z" fill="#5A9367"/>
+  <path d="M288 190 Q314 184 338 189" stroke="#3F704B" stroke-width="4" fill="none" stroke-linecap="round"/>
+</svg>

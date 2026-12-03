@@ -1,0 +1,1922 @@
+import {
+  BUILTIN_RECIPES,
+  CUISINES,
+  INGREDIENT_CATEGORIES,
+  WEEKDAYS,
+} from './recipes.js';
+
+const STORAGE_KEY = 'tonights_dinner_proto_v1';
+
+const WHEEL_PALETTE = [
+  '#E76F51',
+  '#E9A84C',
+  '#5C8D6B',
+  '#D97757',
+  '#6B8E9B',
+  '#C85A32',
+  '#8B7AA8',
+  '#7FA16E',
+];
+
+function daysAgoISO(daysAgo) {
+  const d = new Date();
+  d.setHours(19, 0, 0, 0);
+  d.setDate(d.getDate() - daysAgo);
+  return d.toISOString();
+}
+
+function getTodayWeekdayKey() {
+  const map = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+  return map[new Date().getDay()];
+}
+
+function getTodayDisplayLabel() {
+  const now = new Date();
+  const wk = ['日', '一', '二', '三', '四', '五', '六'][now.getDay()];
+  return `今天 ${now.getMonth() + 1}/${now.getDate()}（週${wk}）`;
+}
+
+function createInitialState() {
+  return {
+    customRecipes: [],
+    favorites: ['r01', 'r02', 'r07', 'r10'],
+    avoidDays: 7,
+    weeklyPlan: {
+      mon: ['r01', 'r05'],
+      tue: [],
+      wed: ['r02'],
+      thu: [],
+      fri: ['r04'],
+      sat: [],
+      sun: [],
+    },
+    history: [
+      { id: 'h1', recipeId: 'r03', cookedAt: daysAgoISO(1) },
+      { id: 'h2', recipeId: 'r08', cookedAt: daysAgoISO(3) },
+      { id: 'h3', recipeId: 'r11', cookedAt: daysAgoISO(5) },
+    ],
+    checkedShopping: {},
+    extraShoppingItems: [
+      { id: 'ex1', name: '鮮奶', qty: '1 瓶' },
+    ],
+    hidePantry: false,
+  };
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return createInitialState();
+    const parsed = JSON.parse(raw);
+    return { ...createInitialState(), ...parsed };
+  } catch {
+    return createInitialState();
+  }
+}
+
+let state = loadState();
+
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+// Runtime UI state
+const ui = {
+  activeTab: 'wheel',
+  activeSubtab: 'recipes',
+  wheelFilters: {
+    mealType: 'all',
+    time: 'all',
+    cuisine: 'all',
+    difficulty: 'all',
+    avoidRecent: true,
+    favoritesOnly: false,
+  },
+  wheelPool: [],
+  wheelRotation: 0,
+  isSpinning: false,
+  lastWinnerId: null,
+  libraryFilters: {
+    search: '',
+    mealType: 'all',
+    scope: 'all',
+    cuisine: 'all',
+  },
+  pickDayRecipeId: null,
+  pickRecipeTargetDay: null,
+};
+
+// Helpers
+function getAllRecipes() {
+  return [...state.customRecipes, ...BUILTIN_RECIPES];
+}
+
+function getMealType(recipe) {
+  if (recipe?.mealType === 'breakfast') return 'breakfast';
+  if (recipe?.mealType === 'soup') return 'soup';
+  return 'main';
+}
+
+function renderMealBadge(recipe) {
+  const mt = getMealType(recipe);
+  if (mt === 'breakfast') return '<span class="tag breakfast">☀️ 早餐</span>';
+  if (mt === 'soup') return '<span class="tag soup">🍲 煲湯</span>';
+  return '';
+}
+
+function getMealPrefix(recipe) {
+  const mt = getMealType(recipe);
+  if (mt === 'breakfast') return '☀️ 早餐 · ';
+  if (mt === 'soup') return '🍲 煲湯 · ';
+  return '';
+}
+
+function getRecipeById(id) {
+  return getAllRecipes().find((r) => r.id === id) || null;
+}
+
+function isFavorite(id) {
+  return state.favorites.includes(id);
+}
+
+function calendarDaysAgo(isoStr) {
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const d = new Date(isoStr);
+  const targetStart = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  return Math.max(0, Math.round((todayStart - targetStart) / (1000 * 60 * 60 * 24)));
+}
+
+function getLastCookedDaysAgo(recipeId) {
+  const entries = state.history
+    .filter((h) => h.recipeId === recipeId)
+    .sort((a, b) => new Date(b.cookedAt) - new Date(a.cookedAt));
+  if (!entries.length) return null;
+  return calendarDaysAgo(entries[0].cookedAt);
+}
+
+function isRecentlyCooked(recipeId) {
+  const days = getLastCookedDaysAgo(recipeId);
+  return days !== null && days < state.avoidDays;
+}
+
+function formatDaysAgo(days) {
+  if (days === null) return '';
+  if (days === 0) return '今天吃過';
+  if (days === 1) return '昨天吃過';
+  return `${days} 天前吃過`;
+}
+
+function formatNumber(n) {
+  const rounded = Math.round(n * 100) / 100;
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+}
+
+function haptic(pattern = 10) {
+  try {
+    if (
+      navigator.vibrate &&
+      (!navigator.userActivation || navigator.userActivation.hasBeenActive)
+    ) {
+      navigator.vibrate(pattern);
+    }
+  } catch {
+    // Ignore on unsupported browsers (e.g. iOS Safari)
+  }
+}
+
+// ==========================================
+// NAVIGATION & MODALS
+// ==========================================
+function switchTab(tabName, silent = false) {
+  if (!silent) haptic(8);
+  ui.activeTab = tabName;
+  document.querySelectorAll('.tab-panel').forEach((p) => {
+    p.classList.toggle('active', p.id === `tab-${tabName}`);
+  });
+  document.querySelectorAll('.nav-btn, .m-nav-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tab === tabName);
+  });
+  if (tabName === 'wheel') drawWheel();
+  if (tabName === 'weekly') renderWeekly();
+  if (tabName === 'shopping') renderShopping();
+  if (tabName === 'library') {
+    renderLibrary();
+    renderHistory();
+  }
+}
+
+function openModal(id) {
+  const modal = document.getElementById(id);
+  const card = modal.querySelector('.modal-card');
+  if (card) card.style.transform = '';
+  modal.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeModal(id) {
+  const modal = document.getElementById(id);
+  modal.classList.add('hidden');
+  const anyOpen = Array.from(document.querySelectorAll('.modal-backdrop')).some(
+    (m) => !m.classList.contains('hidden')
+  );
+  if (!anyOpen) document.body.style.overflow = '';
+}
+
+function updateNavBadges() {
+  const weeklyDishCount = Object.values(state.weeklyPlan).reduce(
+    (sum, arr) => sum + arr.length,
+    0
+  );
+  document.getElementById('weeklyCountBadge').textContent = weeklyDishCount;
+  const mWeekly = document.getElementById('mWeeklyBadge');
+  if (mWeekly) {
+    mWeekly.textContent = weeklyDishCount;
+    mWeekly.classList.toggle('zero', weeklyDishCount === 0);
+  }
+
+  const shopItems = computeShoppingItems();
+  const remaining = shopItems.filter((it) => !state.checkedShopping[it.key]).length;
+  document.getElementById('shoppingCountBadge').textContent = remaining;
+  const mShop = document.getElementById('mShoppingBadge');
+  if (mShop) {
+    mShop.textContent = remaining;
+    mShop.classList.toggle('zero', remaining === 0);
+  }
+}
+
+// ==========================================
+// TAB 1: DINNER WHEEL
+// ==========================================
+function getFilteredWheelCandidates() {
+  const f = ui.wheelFilters;
+  return getAllRecipes().filter((r) => {
+    if (f.mealType !== 'all' && getMealType(r) !== f.mealType) return false;
+    if (f.time === '15' && r.time > 15) return false;
+    if (f.time === '25' && r.time > 25) return false;
+    if (f.time === 'slow' && r.time <= 25) return false;
+    if (f.cuisine !== 'all' && r.cuisine !== f.cuisine) return false;
+    if (f.difficulty !== 'all' && r.difficulty !== f.difficulty) return false;
+    if (f.avoidRecent && isRecentlyCooked(r.id)) return false;
+    if (f.favoritesOnly && !isFavorite(r.id)) return false;
+    return true;
+  });
+}
+
+function refreshWheelPool(shuffle = false) {
+  const matches = getFilteredWheelCandidates();
+  document.getElementById('wheelMatchCount').textContent = `符合 ${matches.length} 道`;
+  document.getElementById('avoidDaysLabel').textContent = state.avoidDays;
+
+  let pool = [...matches];
+  if (shuffle || pool.length > 8) {
+    // Fisher-Yates shuffle
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+  }
+  ui.wheelPool = pool.slice(0, 8);
+
+  const isEmpty = ui.wheelPool.length === 0;
+  document.getElementById('wheelEmptyNotice').classList.toggle('hidden', !isEmpty);
+  document.getElementById('spinWheelBtn').disabled = isEmpty || ui.isSpinning;
+  document.getElementById('spinCenterBtn').disabled = isEmpty || ui.isSpinning;
+  document.getElementById('shufflePoolBtn').disabled = matches.length <= 1 || ui.isSpinning;
+
+  drawWheel();
+}
+
+function drawWheel() {
+  const canvas = document.getElementById('dinnerWheel');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const size = 380;
+  if (canvas.width !== size * dpr) {
+    canvas.width = size * dpr;
+    canvas.height = size * dpr;
+  }
+  ctx.save();
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, size, size);
+
+  const cx = size / 2;
+  const cy = size / 2;
+  const radius = size / 2 - 6;
+  const pool = ui.wheelPool;
+
+  if (pool.length === 0) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fillStyle = '#efe7dc';
+    ctx.fill();
+    ctx.fillStyle = '#8b7e72';
+    ctx.font = '600 16px "Noto Sans TC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('請調整左側篩選條件', cx, cy - 50);
+    ctx.restore();
+    return;
+  }
+
+  const sliceAngle = (Math.PI * 2) / pool.length;
+
+  pool.forEach((recipe, idx) => {
+    const start = ui.wheelRotation + idx * sliceAngle;
+    const end = start + sliceAngle;
+
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, radius, start, end);
+    ctx.closePath();
+    ctx.fillStyle = WHEEL_PALETTE[idx % WHEEL_PALETTE.length];
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+
+    // Label
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(start + sliceAngle / 2);
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+
+    const label =
+      recipe.name.length > 7 ? `${recipe.name.slice(0, 7)}…` : recipe.name;
+    ctx.font = '700 14px "Noto Sans TC", sans-serif';
+    ctx.shadowColor = 'rgba(0,0,0,0.22)';
+    ctx.shadowBlur = 3;
+    ctx.fillText(`${recipe.emoji} ${label}`, radius - 16, 0);
+    ctx.restore();
+  });
+
+  ctx.restore();
+}
+
+function spinWheel() {
+  if (ui.isSpinning || ui.wheelPool.length === 0) return;
+
+  ui.isSpinning = true;
+  document.getElementById('spinWheelBtn').disabled = true;
+  document.getElementById('spinCenterBtn').disabled = true;
+  document.getElementById('shufflePoolBtn').disabled = true;
+  document.getElementById('wheelResultCard').classList.add('hidden');
+
+  const n = ui.wheelPool.length;
+  const sliceAngle = (Math.PI * 2) / n;
+
+  // Pick a random winner (avoid exact same last winner if >1 item)
+  let targetIdx = Math.floor(Math.random() * n);
+  if (n > 1 && ui.wheelPool[targetIdx].id === ui.lastWinnerId) {
+    targetIdx = (targetIdx + 1 + Math.floor(Math.random() * (n - 1))) % n;
+  }
+
+  // Pointer sits at -Math.PI / 2 (12 o'clock)
+  // We want targetIdx slice center to align with -Math.PI / 2 (with slight natural jitter)
+  const jitter = (Math.random() - 0.5) * sliceAngle * 0.55;
+  const desiredMod =
+    ((-Math.PI / 2 - (targetIdx + 0.5) * sliceAngle + jitter) % (Math.PI * 2) +
+      Math.PI * 2) %
+    (Math.PI * 2);
+
+  const currentMod =
+    ((ui.wheelRotation % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  let delta = desiredMod - currentMod;
+  if (delta <= 0) delta += Math.PI * 2;
+
+  const extraSpins = (5 + Math.floor(Math.random() * 3)) * Math.PI * 2;
+  const startRotation = ui.wheelRotation;
+  const totalDelta = extraSpins + delta;
+  const duration = 3400;
+  const startTime = performance.now();
+  let lastTickIdx = -1;
+  haptic(15);
+
+  function animate(now) {
+    const t = Math.min(1, (now - startTime) / duration);
+    // Cubic ease-out
+    const eased = 1 - Math.pow(1 - t, 3);
+    ui.wheelRotation = startRotation + totalDelta * eased;
+    drawWheel();
+
+    // Subtle tactile tick as each slice passes the top pointer
+    const pointerAngle = 1.5 * Math.PI;
+    const relNow =
+      (((pointerAngle - ui.wheelRotation) % (Math.PI * 2)) + Math.PI * 2) %
+      (Math.PI * 2);
+    const curIdx = Math.floor(relNow / sliceAngle) % n;
+    if (curIdx !== lastTickIdx && t > 0.35 && t < 0.98) {
+      lastTickIdx = curIdx;
+      haptic(5);
+    }
+
+    if (t < 1) {
+      requestAnimationFrame(animate);
+    } else {
+      ui.isSpinning = false;
+      document.getElementById('spinWheelBtn').disabled = false;
+      document.getElementById('spinCenterBtn').disabled = false;
+      document.getElementById('shufflePoolBtn').disabled = false;
+
+      const winner = ui.wheelPool[curIdx];
+      ui.lastWinnerId = winner.id;
+      haptic([18, 45, 28]);
+      showWheelWinner(winner);
+    }
+  }
+
+  requestAnimationFrame(animate);
+}
+
+function showWheelWinner(recipe) {
+  document.getElementById('resEmoji').textContent = recipe.emoji;
+  document.getElementById('resName').textContent = recipe.name;
+  document.getElementById('resSummary').textContent = recipe.summary || '今晚就輕鬆煮這道！';
+
+  const tagsEl = document.getElementById('resTags');
+  tagsEl.innerHTML = `
+    ${renderMealBadge(recipe)}
+    <span class="tag cuisine">${escapeHtml(recipe.cuisine)}</span>
+    <span class="tag">⏱️ ${recipe.time} 分鐘</span>
+    <span class="tag">${escapeHtml(recipe.difficulty)}</span>
+    ${isFavorite(recipe.id) ? '<span class="tag recent">❤️ 我的收藏</span>' : ''}
+  `;
+
+  const ingsEl = document.getElementById('resIngredients');
+  ingsEl.innerHTML = recipe.ingredients
+    .map(
+      (ing) =>
+        `<span class="ing-pill">${escapeHtml(ing.name)} ${formatNumber(ing.amount)}${escapeHtml(ing.unit)}</span>`
+    )
+    .join('');
+
+  const card = document.getElementById('wheelResultCard');
+  card.classList.remove('hidden');
+  card.dataset.recipeId = recipe.id;
+}
+
+// ==========================================
+// TAB 2: WEEKLY MENU PLANNER
+// ==========================================
+function addRecipeToDay(dayKey, recipeId) {
+  if (!state.weeklyPlan[dayKey]) state.weeklyPlan[dayKey] = [];
+  if (state.weeklyPlan[dayKey].includes(recipeId)) {
+    showToast('這一天已經排過這道菜囉！');
+    return;
+  }
+  state.weeklyPlan[dayKey].push(recipeId);
+  saveState();
+  updateNavBadges();
+  renderWeekly();
+  const dayLabel = WEEKDAYS.find((d) => d.key === dayKey)?.label || '';
+  const recipe = getRecipeById(recipeId);
+  showToast(`已將「${recipe?.name}」加入${dayLabel}晚餐`);
+}
+
+function removeRecipeFromDay(dayKey, recipeId) {
+  state.weeklyPlan[dayKey] = (state.weeklyPlan[dayKey] || []).filter(
+    (id) => id !== recipeId
+  );
+  saveState();
+  updateNavBadges();
+  renderWeekly();
+}
+
+function pickSmartRecipeForDay(dayKey) {
+  const alreadyThisWeek = new Set(Object.values(state.weeklyPlan).flat());
+  const all = getAllRecipes();
+  const mains = all.filter((r) => getMealType(r) === 'main');
+
+  // Priority 1: Main dish, not in this week AND not recently cooked
+  let pool = mains.filter((r) => !alreadyThisWeek.has(r.id) && !isRecentlyCooked(r.id));
+  // Priority 2: Main dish not in this week
+  if (!pool.length) pool = mains.filter((r) => !alreadyThisWeek.has(r.id));
+  // Priority 3: Any recipe not in this week
+  if (!pool.length) pool = all.filter((r) => !alreadyThisWeek.has(r.id));
+  // Priority 4: Any recipe not already on that specific day
+  if (!pool.length) {
+    pool = all.filter((r) => !(state.weeklyPlan[dayKey] || []).includes(r.id));
+  }
+  if (!pool.length) return null;
+
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function pickSmartSoupForDay(dayKey) {
+  const alreadyThisWeek = new Set(Object.values(state.weeklyPlan).flat());
+  const soups = getAllRecipes().filter((r) => getMealType(r) === 'soup');
+
+  let pool = soups.filter((r) => !alreadyThisWeek.has(r.id) && !isRecentlyCooked(r.id));
+  if (!pool.length) pool = soups.filter((r) => !alreadyThisWeek.has(r.id));
+  if (!pool.length) {
+    pool = soups.filter((r) => !(state.weeklyPlan[dayKey] || []).includes(r.id));
+  }
+  if (!pool.length) return null;
+
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function autoFillWeek() {
+  let filled = 0;
+  WEEKDAYS.forEach((d) => {
+    if (!state.weeklyPlan[d.key] || state.weeklyPlan[d.key].length === 0) {
+      const pick = pickSmartRecipeForDay(d.key);
+      if (pick) {
+        state.weeklyPlan[d.key] = [pick.id];
+        filled++;
+      }
+    }
+  });
+  saveState();
+  updateNavBadges();
+  renderWeekly();
+  if (filled > 0) {
+    showToast(`已幫你自動排好 ${filled} 天的不重複晚餐，採買清單同步更新！`);
+  } else {
+    showToast('本週 7 天都已經排滿囉！');
+  }
+}
+
+function renderWeekly() {
+  const todayKey = getTodayWeekdayKey();
+  const grid = document.getElementById('weeklyGrid');
+
+  let daysFilled = 0;
+  let totalDishes = 0;
+
+  grid.innerHTML = WEEKDAYS.map((day) => {
+    const ids = state.weeklyPlan[day.key] || [];
+    if (ids.length > 0) daysFilled++;
+    totalDishes += ids.length;
+
+    const dishesHtml =
+      ids.length === 0
+        ? `<div class="day-empty">尚未安排晚餐</div>`
+        : ids
+            .map((id) => {
+              const r = getRecipeById(id);
+              if (!r) return '';
+              return `
+                <div class="planned-dish">
+                  <div class="planned-dish-info" data-open-detail="${r.id}">
+                    <span class="planned-dish-emoji">${r.emoji}</span>
+                    <div style="min-width:0">
+                      <div class="planned-dish-name">${escapeHtml(r.name)}</div>
+                      <div class="planned-dish-sub">${getMealPrefix(r)}${escapeHtml(r.cuisine)} · ${r.time} 分</div>
+                    </div>
+                  </div>
+                  <div class="planned-dish-btns">
+                    <button class="icon-btn cooked" data-mark-cooked="${r.id}" title="標記已煮（記入紀錄）">✓</button>
+                    <button class="icon-btn" data-remove-day="${day.key}" data-remove-id="${r.id}" title="移除">✕</button>
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
+
+    return `
+      <div class="day-card ${day.key === todayKey ? 'is-today' : ''}">
+        <div class="day-header">
+          <div class="day-title-wrap">
+            <span class="day-badge">${day.label}</span>
+            ${day.key === todayKey ? '<span class="today-pill">今天</span>' : ''}
+          </div>
+          <span class="muted sm-text">${ids.length} 道菜</span>
+        </div>
+        <div class="day-dishes">${dishesHtml}</div>
+        <div class="day-footer">
+          <button class="secondary-btn sm" data-pick-for-day="${day.key}">+ 選菜</button>
+          <button class="ghost-btn sm" data-random-for-day="${day.key}">🎲 隨機主菜</button>
+          <button class="ghost-btn sm" data-soup-for-day="${day.key}">🍲 配湯</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const shopItems = computeShoppingItems();
+  document.getElementById('weeklyDaysFilled').textContent = `${daysFilled} / 7 天`;
+  document.getElementById('weeklyDishesTotal').textContent = `${totalDishes} 道`;
+  document.getElementById('weeklyIngredientsTotal').textContent = `${shopItems.length} 項食材`;
+}
+
+// ==========================================
+// TAB 3: AUTO-AGGREGATED SHOPPING LIST
+// ==========================================
+function computeShoppingItems() {
+  const map = new Map();
+
+  WEEKDAYS.forEach((day) => {
+    const ids = state.weeklyPlan[day.key] || [];
+    ids.forEach((id) => {
+      const recipe = getRecipeById(id);
+      if (!recipe) return;
+      recipe.ingredients.forEach((ing) => {
+        const cleanName = ing.name.trim();
+        const cleanUnit = (ing.unit || '').trim();
+        const key = `${cleanName}__${cleanUnit}`;
+        if (!map.has(key)) {
+          map.set(key, {
+            key,
+            name: cleanName,
+            amount: Number(ing.amount) || 0,
+            unit: cleanUnit,
+            category: ing.category || 'produce',
+            sources: [`${day.label} ${recipe.name}`],
+            isExtra: false,
+          });
+        } else {
+          const item = map.get(key);
+          item.amount += Number(ing.amount) || 0;
+          const srcLabel = `${day.label} ${recipe.name}`;
+          if (!item.sources.includes(srcLabel)) {
+            item.sources.push(srcLabel);
+          }
+        }
+      });
+    });
+  });
+
+  const list = Array.from(map.values());
+
+  // Append manual extra items
+  state.extraShoppingItems.forEach((ex) => {
+    list.push({
+      key: `extra__${ex.id}`,
+      extraId: ex.id,
+      name: ex.name,
+      amount: null,
+      unit: ex.qty || '',
+      category: 'extra',
+      sources: ['手動加入'],
+      isExtra: true,
+    });
+  });
+
+  return list;
+}
+
+function renderShopping() {
+  const allItems = computeShoppingItems();
+  const visibleItems = state.hidePantry
+    ? allItems.filter((i) => i.category !== 'pantry')
+    : allItems;
+
+  const checkedCount = visibleItems.filter(
+    (i) => state.checkedShopping[i.key]
+  ).length;
+  const pct =
+    visibleItems.length === 0
+      ? 0
+      : Math.round((checkedCount / visibleItems.length) * 100);
+
+  document.getElementById('shoppingProgressText').textContent =
+    `${checkedCount} / ${visibleItems.length} 項`;
+  document.getElementById('shoppingProgressFill').style.width = `${pct}%`;
+  document.getElementById('hidePantryToggle').checked = state.hidePantry;
+
+  const container = document.getElementById('shoppingListContainer');
+
+  if (visibleItems.length === 0) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-state-icon">🛒</div>
+        <h3>採買清單目前是空的</h3>
+        <p class="muted">先到「一週菜單」排幾道想煮的晚餐，這裡就會自動幫你彙整好所有食材！</p>
+        <button class="primary-btn" style="margin-top:12px" data-jump-tab="weekly">前往一週菜單</button>
+      </div>
+    `;
+    return;
+  }
+
+  const groupMeta = {
+    ...INGREDIENT_CATEGORIES,
+    extra: { label: '額外自訂採買', icon: '🛍️', order: 5 },
+  };
+
+  const grouped = {};
+  visibleItems.forEach((item) => {
+    const cat = groupMeta[item.category] ? item.category : 'produce';
+    if (!grouped[cat]) grouped[cat] = [];
+    grouped[cat].push(item);
+  });
+
+  const orderedKeys = Object.keys(grouped).sort(
+    (a, b) => groupMeta[a].order - groupMeta[b].order
+  );
+
+  container.innerHTML = orderedKeys
+    .map((cat) => {
+      const meta = groupMeta[cat];
+      const items = grouped[cat];
+      const rows = items
+        .map((item) => {
+          const isChecked = !!state.checkedShopping[item.key];
+          const qtyText = item.isExtra
+            ? item.unit || '1 份'
+            : `${formatNumber(item.amount)} ${item.unit}`.trim();
+
+          return `
+            <div class="shop-item ${isChecked ? 'checked' : ''}">
+              <label class="shop-item-left">
+                <input type="checkbox" data-shop-check="${escapeHtml(item.key)}" ${isChecked ? 'checked' : ''} />
+                <div>
+                  <div class="shop-item-name">${escapeHtml(item.name)}</div>
+                  <div class="shop-item-sources">${escapeHtml(item.sources.join(' · '))}</div>
+                </div>
+              </label>
+              <div style="display:flex;align-items:center;gap:6px">
+                <span class="shop-item-qty">${escapeHtml(qtyText)}</span>
+                ${
+                  item.isExtra
+                    ? `<button class="icon-btn" data-delete-extra="${item.extraId}" title="刪除">✕</button>`
+                    : ''
+                }
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+
+      return `
+        <div class="shop-group-card">
+          <div class="shop-group-head">
+            <span>${meta.icon} ${meta.label}</span>
+            <span class="muted sm-text">${items.length} 項</span>
+          </div>
+          ${rows}
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function copyShoppingListToClipboard() {
+  const items = computeShoppingItems().filter(
+    (i) => !(state.hidePantry && i.category === 'pantry')
+  );
+  if (!items.length) {
+    showToast('目前沒有可複製的採買項目');
+    return;
+  }
+
+  const lines = ['🛒 本週晚餐採買清單', ''];
+  const groupMeta = {
+    ...INGREDIENT_CATEGORIES,
+    extra: { label: '額外採買', icon: '🛍️', order: 5 },
+  };
+  const grouped = {};
+  items.forEach((it) => {
+    const cat = groupMeta[it.category] ? it.category : 'produce';
+    if (!grouped[cat]) grouped[cat] = [];
+    grouped[cat].push(it);
+  });
+
+  Object.keys(grouped)
+    .sort((a, b) => groupMeta[a].order - groupMeta[b].order)
+    .forEach((cat) => {
+      lines.push(`${groupMeta[cat].icon} ${groupMeta[cat].label}`);
+      grouped[cat].forEach((it) => {
+        const mark = state.checkedShopping[it.key] ? '☑' : '☐';
+        const qty = it.isExtra
+          ? it.unit
+          : `${formatNumber(it.amount)}${it.unit}`;
+        lines.push(`${mark} ${it.name}${qty ? ` (${qty})` : ''}`);
+      });
+      lines.push('');
+    });
+
+  const text = lines.join('\n').trim();
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard
+      .writeText(text)
+      .then(() => showToast('已複製採買清單！可以直接貼到 LINE 或備忘錄'))
+      .catch(() => fallbackCopy(text));
+  } else {
+    fallbackCopy(text);
+  }
+}
+
+function fallbackCopy(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  document.body.appendChild(ta);
+  ta.select();
+  document.execCommand('copy');
+  ta.remove();
+  showToast('已複製採買清單！');
+}
+
+// ==========================================
+// TAB 4: LIBRARY & HISTORY
+// ==========================================
+function toggleFavorite(recipeId) {
+  if (isFavorite(recipeId)) {
+    state.favorites = state.favorites.filter((id) => id !== recipeId);
+    showToast('已從收藏移除');
+  } else {
+    state.favorites.push(recipeId);
+    showToast('已加入「我的收藏」拿手菜 ❤️');
+  }
+  saveState();
+  renderLibrary();
+  renderHistory();
+  refreshWheelPool(false);
+}
+
+function logCookedDinner(recipeId, alsoAssignToday = false) {
+  const recipe = getRecipeById(recipeId);
+  if (!recipe) return;
+
+  state.history.unshift({
+    id: `h_${Date.now()}`,
+    recipeId,
+    cookedAt: new Date().toISOString(),
+  });
+
+  if (alsoAssignToday) {
+    const todayKey = getTodayWeekdayKey();
+    if (!state.weeklyPlan[todayKey].includes(recipeId)) {
+      state.weeklyPlan[todayKey].push(recipeId);
+    }
+  }
+
+  saveState();
+  updateNavBadges();
+  refreshWheelPool(false);
+  renderWeekly();
+  renderLibrary();
+  renderHistory();
+  showToast(
+    `已記錄今晚煮「${recipe.name}」！近 ${state.avoidDays} 天轉盤會自動避開它`
+  );
+}
+
+function renderLibrary() {
+  const f = ui.libraryFilters;
+  const q = f.search.trim().toLowerCase();
+
+  const filtered = getAllRecipes().filter((r) => {
+    if (f.mealType !== 'all' && getMealType(r) !== f.mealType) return false;
+    if (f.scope === 'favorites' && !isFavorite(r.id)) return false;
+    if (f.scope === 'custom' && !r.isCustom) return false;
+    if (f.scope === 'fresh' && isRecentlyCooked(r.id)) return false;
+    if (f.cuisine !== 'all' && r.cuisine !== f.cuisine) return false;
+    if (q) {
+      const mt = getMealType(r);
+      const mealKeywords =
+        mt === 'breakfast'
+          ? '早餐 元氣早餐 早午餐'
+          : mt === 'soup'
+            ? '煲湯 湯品 燉湯 湯'
+            : '主菜 正餐 午晚餐 晚餐';
+      const hay = [
+        r.name,
+        r.cuisine,
+        mealKeywords,
+        r.summary || '',
+        ...r.ingredients.map((i) => i.name),
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const allCount = getAllRecipes().length;
+  const countInfo = document.getElementById('libraryCountInfo');
+  if (countInfo) {
+    countInfo.textContent =
+      filtered.length === allCount
+        ? `共 ${allCount} 道家常菜譜`
+        : `篩選結果：顯示 ${filtered.length} / ${allCount} 道菜譜`;
+  }
+
+  const grid = document.getElementById('recipeGrid');
+  if (!filtered.length) {
+    grid.innerHTML = `
+      <div class="empty-state" style="grid-column:1/-1">
+        <div class="empty-state-icon">📖</div>
+        <h3>找不到符合條件的菜譜</h3>
+        <p class="muted">試試換個關鍵字，或點右上角「+ 新增私房菜」建立自己的拿手菜！</p>
+      </div>
+    `;
+    return;
+  }
+
+  grid.innerHTML = filtered
+    .map((r) => {
+      const fav = isFavorite(r.id);
+      const lastDays = getLastCookedDaysAgo(r.id);
+      const recentBadge =
+        lastDays !== null
+          ? `<span class="tag ${lastDays < state.avoidDays ? 'recent' : 'fresh'}">🕒 ${formatDaysAgo(lastDays)}</span>`
+          : `<span class="tag fresh">✨ 近期未煮</span>`;
+
+      return `
+        <article class="recipe-card">
+          <div class="recipe-card-top">
+            <div class="recipe-card-title-wrap" data-open-detail="${r.id}">
+              <div class="recipe-emoji-box">${r.emoji}</div>
+              <div>
+                <h3>${escapeHtml(r.name)}</h3>
+                <div class="tag-row" style="margin-top:5px">
+                  ${renderMealBadge(r)}
+                  <span class="tag cuisine">${escapeHtml(r.cuisine)}</span>
+                  <span class="tag">⏱️ ${r.time} 分</span>
+                  ${r.isCustom ? '<span class="tag custom">私房菜</span>' : ''}
+                </div>
+              </div>
+            </div>
+            <button class="fav-btn ${fav ? 'is-fav' : ''}" data-toggle-fav="${r.id}" title="${fav ? '取消收藏' : '加入收藏'}">
+              ${fav ? '❤️' : '🤍'}
+            </button>
+          </div>
+
+          <p class="recipe-card-summary">${escapeHtml(r.summary || '點擊查看食材與做法步驟。')}</p>
+
+          <div class="tag-row">
+            ${recentBadge}
+            <span class="tag">${escapeHtml(r.difficulty)}</span>
+          </div>
+
+          <div class="recipe-card-actions">
+            <button class="secondary-btn sm" data-open-pick-day="${r.id}">📅 排入菜單</button>
+            <button class="ghost-btn sm" data-open-detail="${r.id}">查看做法</button>
+          </div>
+        </article>
+      `;
+    })
+    .join('');
+}
+
+function renderHistory() {
+  document.getElementById('statTotalCooked').textContent = state.history.length;
+  document.getElementById('statFavoritesCount').textContent = state.favorites.length;
+
+  // Compute most cooked dish
+  const counts = {};
+  state.history.forEach((h) => {
+    counts[h.recipeId] = (counts[h.recipeId] || 0) + 1;
+  });
+  let topId = null;
+  let maxC = 0;
+  Object.entries(counts).forEach(([id, c]) => {
+    if (c > maxC) {
+      maxC = c;
+      topId = id;
+    }
+  });
+  const topRecipe = topId ? getRecipeById(topId) : null;
+  document.getElementById('statTopDish').textContent = topRecipe
+    ? `${topRecipe.emoji} ${topRecipe.name}（${maxC} 次）`
+    : '尚無紀錄';
+
+  document.querySelectorAll('.avoid-days-control .chip').forEach((btn) => {
+    btn.classList.toggle('active', Number(btn.dataset.days) === state.avoidDays);
+  });
+
+  const timeline = document.getElementById('historyTimeline');
+  if (!state.history.length) {
+    timeline.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-state-icon">🕒</div>
+        <h3>還沒有晚餐紀錄</h3>
+        <p class="muted">決定今晚菜色並點「決定今晚煮這道」後，紀錄就會出現在這裡。</p>
+      </div>
+    `;
+    return;
+  }
+
+  const sorted = [...state.history].sort(
+    (a, b) => new Date(b.cookedAt) - new Date(a.cookedAt)
+  );
+
+  timeline.innerHTML = sorted
+    .map((entry) => {
+      const r = getRecipeById(entry.recipeId);
+      if (!r) return '';
+      const d = new Date(entry.cookedAt);
+      const dateStr = `${d.getMonth() + 1}/${d.getDate()}`;
+      const diffDays = calendarDaysAgo(entry.cookedAt);
+      const withinWindow = diffDays < state.avoidDays;
+
+      return `
+        <div class="history-item">
+          <div class="history-left" data-open-detail="${r.id}" style="cursor:pointer">
+            <div class="recipe-emoji-box">${r.emoji}</div>
+            <div>
+              <strong>${escapeHtml(r.name)}</strong>
+              <div class="history-date">
+                ${dateStr}（${formatDaysAgo(diffDays)}）
+                ${withinWindow ? '<span class="tag recent" style="margin-left:6px">轉盤自動避開中</span>' : ''}
+              </div>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px">
+            <button class="secondary-btn sm" data-open-pick-day="${r.id}">再排一次</button>
+            <button class="icon-btn" data-delete-history="${entry.id}" title="刪除這筆紀錄">✕</button>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+// ==========================================
+// MODALS: DETAIL, PICK DAY, PICK RECIPE, ADD/EDIT CUSTOM RECIPE
+// ==========================================
+function openRecipeDetail(recipeId) {
+  const r = getRecipeById(recipeId);
+  if (!r) return;
+  const fav = isFavorite(r.id);
+  const lastDays = getLastCookedDaysAgo(r.id);
+
+  const body = document.getElementById('recipeDetailBody');
+  body.innerHTML = `
+    <div class="result-top">
+      <div class="result-emoji">${r.emoji}</div>
+      <div class="result-meta">
+        <h3>${escapeHtml(r.name)}</h3>
+        <div class="tag-row">
+          ${renderMealBadge(r)}
+          <span class="tag cuisine">${escapeHtml(r.cuisine)}</span>
+          <span class="tag">⏱️ ${r.time} 分鐘</span>
+          <span class="tag">${escapeHtml(r.difficulty)}</span>
+          ${lastDays !== null ? `<span class="tag recent">${formatDaysAgo(lastDays)}</span>` : ''}
+        </div>
+      </div>
+    </div>
+    <p class="result-summary">${escapeHtml(r.summary || '')}</p>
+
+    <div class="detail-section">
+      <h4>🥬 所需食材</h4>
+      <div class="detail-ing-grid">
+        ${r.ingredients
+          .map(
+            (i) => `
+          <div class="detail-ing-row">
+            <span>${escapeHtml(i.name)}</span>
+            <strong>${formatNumber(i.amount)} ${escapeHtml(i.unit)}</strong>
+          </div>
+        `
+          )
+          .join('')}
+      </div>
+    </div>
+
+    <div class="detail-section">
+      <h4>👩‍🍳 簡易做法</h4>
+      <ol class="step-list">
+        ${
+          r.steps && r.steps.length
+            ? r.steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')
+            : '<li>自由發揮你的拿手步驟！</li>'
+        }
+      </ol>
+    </div>
+
+    <div class="result-actions" style="margin-top:20px">
+      <button class="primary-btn" data-detail-cook="${r.id}">✓ 標記今晚煮這道</button>
+      <button class="secondary-btn" data-detail-weekly="${r.id}">📅 加入一週菜單</button>
+      <button class="ghost-btn" data-detail-fav="${r.id}">${fav ? '❤️ 已收藏' : '🤍 收藏'}</button>
+      ${
+        r.isCustom
+          ? `
+            <button class="ghost-btn" data-edit-custom="${r.id}">✏️ 編輯</button>
+            <button class="ghost-btn danger-text" data-delete-custom="${r.id}">刪除</button>
+          `
+          : ''
+      }
+    </div>
+  `;
+
+  openModal('recipeDetailModal');
+}
+
+function openPickDayModal(recipeId) {
+  const r = getRecipeById(recipeId);
+  if (!r) return;
+  ui.pickDayRecipeId = recipeId;
+  document.getElementById('pickDayRecipeLabel').textContent =
+    `正在安排：${r.emoji} ${r.name}`;
+
+  const todayKey = getTodayWeekdayKey();
+  document.getElementById('pickDayGrid').innerHTML = WEEKDAYS.map((d) => {
+    const count = (state.weeklyPlan[d.key] || []).length;
+    return `
+      <button class="pick-day-btn" data-confirm-day="${d.key}">
+        <span>${d.label}${d.key === todayKey ? '（今天）' : ''}</span>
+        <span class="muted sm-text">${count} 道</span>
+      </button>
+    `;
+  }).join('');
+
+  openModal('pickDayModal');
+}
+
+function openPickRecipeModal(dayKey) {
+  ui.pickRecipeTargetDay = dayKey;
+  const label = WEEKDAYS.find((d) => d.key === dayKey)?.label || '';
+  document.getElementById('pickRecipeTitle').textContent = `為${label}選擇晚餐`;
+  document.getElementById('pickRecipeSearch').value = '';
+  renderPickRecipeList('');
+  openModal('pickRecipeModal');
+}
+
+function renderPickRecipeList(query) {
+  const q = query.trim().toLowerCase();
+  const list = getAllRecipes().filter((r) => {
+    if (!q) return true;
+    const mt = getMealType(r);
+    const mealHint = mt === 'breakfast' ? '早餐' : mt === 'soup' ? '煲湯 湯品' : '晚餐 主菜';
+    return (
+      r.name.toLowerCase().includes(q) ||
+      r.cuisine.toLowerCase().includes(q) ||
+      mealHint.includes(q) ||
+      r.ingredients.some((i) => i.name.toLowerCase().includes(q))
+    );
+  });
+
+  const existing = state.weeklyPlan[ui.pickRecipeTargetDay] || [];
+
+  document.getElementById('pickRecipeList').innerHTML = list
+    .map((r) => {
+      const daysAgo = getLastCookedDaysAgo(r.id);
+      const added = existing.includes(r.id);
+      return `
+        <div class="pick-recipe-row">
+          <div style="display:flex;align-items:center;gap:10px">
+            <span style="font-size:1.5rem">${r.emoji}</span>
+            <div>
+              <strong>${escapeHtml(r.name)}</strong>
+              <div class="tag-row" style="margin-top:2px">
+                ${renderMealBadge(r)}
+                <span class="tag cuisine">${escapeHtml(r.cuisine)}</span>
+                <span class="tag">${r.time} 分</span>
+                ${
+                  daysAgo !== null && daysAgo < state.avoidDays
+                    ? `<span class="tag recent">${formatDaysAgo(daysAgo)}</span>`
+                    : ''
+                }
+              </div>
+            </div>
+          </div>
+          <button
+            class="${added ? 'ghost-btn' : 'primary-btn'} sm"
+            data-select-recipe="${r.id}"
+            ${added ? 'disabled' : ''}
+          >
+            ${added ? '已加入' : '+ 加入'}
+          </button>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function addIngredientFormRow(data = { name: '', amount: 1, unit: '份', category: 'produce' }) {
+  const container = document.getElementById('ingredientRows');
+  const row = document.createElement('div');
+  row.className = 'ing-row';
+  row.innerHTML = `
+    <input type="text" class="ing-name" placeholder="食材名（如：豆腐）" value="${escapeHtml(data.name)}" required />
+    <input type="number" class="ing-amount" step="0.5" min="0.5" placeholder="數量" value="${data.amount}" required />
+    <input type="text" class="ing-unit" placeholder="單位" value="${escapeHtml(data.unit)}" />
+    <select class="ing-cat">
+      ${Object.entries(INGREDIENT_CATEGORIES)
+        .map(
+          ([k, v]) =>
+            `<option value="${k}" ${k === data.category ? 'selected' : ''}>${v.label}</option>`
+        )
+        .join('')}
+    </select>
+    <button type="button" class="icon-btn remove-ing-row" title="移除">✕</button>
+  `;
+  row.querySelector('.remove-ing-row').addEventListener('click', () => {
+    if (container.children.length > 1) row.remove();
+  });
+  container.appendChild(row);
+}
+
+function openCustomRecipeForm(editId = null) {
+  const form = document.getElementById('customRecipeForm');
+  form.reset();
+  document.getElementById('ingredientRows').innerHTML = '';
+
+  if (editId) {
+    const r = state.customRecipes.find((x) => x.id === editId);
+    if (!r) return;
+    document.getElementById('recipeFormTitle').textContent = '編輯私房菜';
+    document.getElementById('editRecipeId').value = r.id;
+    document.getElementById('rfName').value = r.name;
+    document.getElementById('rfEmoji').value = r.emoji;
+    document.getElementById('rfMealType').value = getMealType(r);
+    document.getElementById('rfCuisine').value = r.cuisine;
+    document.getElementById('rfTime').value = r.time;
+    document.getElementById('rfDiff').value = r.difficulty;
+    document.getElementById('rfSummary').value = r.summary || '';
+    document.getElementById('rfSteps').value = (r.steps || []).join('\n');
+    (r.ingredients || []).forEach((ing) => addIngredientFormRow(ing));
+  } else {
+    document.getElementById('recipeFormTitle').textContent = '新增私房菜';
+    document.getElementById('editRecipeId').value = '';
+    document.getElementById('rfEmoji').value = '🍲';
+    document.getElementById('rfMealType').value = 'main';
+    document.getElementById('rfTime').value = 20;
+    addIngredientFormRow({ name: '', amount: 1, unit: '份', category: 'produce' });
+    addIngredientFormRow({ name: '', amount: 200, unit: '克', category: 'meat' });
+  }
+
+  openModal('addRecipeModal');
+}
+
+function saveCustomRecipe(e) {
+  e.preventDefault();
+  const editId = document.getElementById('editRecipeId').value;
+  const name = document.getElementById('rfName').value.trim();
+  if (!name) return;
+
+  const ingredients = [];
+  document.querySelectorAll('#ingredientRows .ing-row').forEach((row) => {
+    const iname = row.querySelector('.ing-name').value.trim();
+    if (!iname) return;
+    ingredients.push({
+      name: iname,
+      amount: Number(row.querySelector('.ing-amount').value) || 1,
+      unit: row.querySelector('.ing-unit').value.trim() || '份',
+      category: row.querySelector('.ing-cat').value,
+    });
+  });
+
+  const steps = document
+    .getElementById('rfSteps')
+    .value.split('\n')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const payload = {
+    id: editId || `custom_${Date.now()}`,
+    name,
+    emoji: document.getElementById('rfEmoji').value.trim() || '🍽️',
+    mealType: document.getElementById('rfMealType').value || 'main',
+    cuisine: document.getElementById('rfCuisine').value,
+    time: Number(document.getElementById('rfTime').value) || 20,
+    difficulty: document.getElementById('rfDiff').value,
+    summary:
+      document.getElementById('rfSummary').value.trim() || '專屬私房家常美味。',
+    ingredients: ingredients.length
+      ? ingredients
+      : [{ name: name, amount: 1, unit: '份', category: 'produce' }],
+    steps: steps.length ? steps : ['準備食材並依喜好烹調上桌！'],
+    isCustom: true,
+  };
+
+  if (editId) {
+    state.customRecipes = state.customRecipes.map((r) =>
+      r.id === editId ? payload : r
+    );
+    showToast(`已更新私房菜「${payload.name}」`);
+  } else {
+    state.customRecipes.unshift(payload);
+    if (!state.favorites.includes(payload.id)) {
+      state.favorites.push(payload.id);
+    }
+    showToast(`已新增「${payload.name}」並自動加入收藏 ❤️`);
+  }
+
+  saveState();
+  closeModal('addRecipeModal');
+  renderLibrary();
+  refreshWheelPool(false);
+}
+
+function deleteCustomRecipe(id) {
+  const r = state.customRecipes.find((x) => x.id === id);
+  if (!r) return;
+  if (!confirm(`確定要刪除自訂私房菜「${r.name}」嗎？`)) return;
+
+  state.customRecipes = state.customRecipes.filter((x) => x.id !== id);
+  state.favorites = state.favorites.filter((fid) => fid !== id);
+  WEEKDAYS.forEach((d) => {
+    state.weeklyPlan[d.key] = (state.weeklyPlan[d.key] || []).filter(
+      (rid) => rid !== id
+    );
+  });
+  state.history = state.history.filter((h) => h.recipeId !== id);
+
+  saveState();
+  closeModal('recipeDetailModal');
+  updateNavBadges();
+  renderLibrary();
+  renderWeekly();
+  refreshWheelPool(false);
+  showToast(`已刪除「${r.name}」`);
+}
+
+// ==========================================
+// INITIALIZATION & EVENT WIRING
+// ==========================================
+function populateCuisineControls() {
+  const wheelCuisines = document.getElementById('wheelCuisineChips');
+  const libCuisines = document.getElementById('libraryCuisineChips');
+  const rfCuisine = document.getElementById('rfCuisine');
+
+  const chipsHtml = [
+    '<button class="chip active" data-value="all">全部口味</button>',
+    ...CUISINES.map((c) => `<button class="chip" data-value="${c}">${c}</button>`),
+  ].join('');
+
+  wheelCuisines.innerHTML = chipsHtml;
+  libCuisines.innerHTML = chipsHtml;
+  rfCuisine.innerHTML = CUISINES.map((c) => `<option value="${c}">${c}</option>`).join('');
+}
+
+function bindEvents() {
+  // Navigation
+  document.querySelectorAll('.nav-btn, .m-nav-btn').forEach((btn) => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+
+  // Phone preview toggle
+  const phoneBtn = document.getElementById('togglePhoneModeBtn');
+  phoneBtn.addEventListener('click', () => {
+    const isPhone = document.body.classList.toggle('phone-preview');
+    phoneBtn.querySelector('.btn-label').textContent = isPhone ? '寬螢幕' : '手機預覽';
+    drawWheel();
+  });
+
+  // Reset demo data
+  document.getElementById('resetDemoBtn').addEventListener('click', () => {
+    if (!confirm('要將菜單、採買清單與紀錄重設為初始示範資料嗎？')) return;
+    state = createInitialState();
+    saveState();
+    updateNavBadges();
+    refreshWheelPool(true);
+    renderWeekly();
+    renderShopping();
+    renderLibrary();
+    renderHistory();
+    document.getElementById('wheelResultCard').classList.add('hidden');
+    showToast('已重設為初始示範資料');
+  });
+
+  // Wheel filters
+  document.getElementById('wheelMealChips').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    haptic(6);
+    e.currentTarget.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
+    chip.classList.add('active');
+    ui.wheelFilters.mealType = chip.dataset.value;
+    refreshWheelPool(true);
+  });
+
+  document.getElementById('wheelTimeChips').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    e.currentTarget.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
+    chip.classList.add('active');
+    ui.wheelFilters.time = chip.dataset.value;
+    refreshWheelPool(false);
+  });
+
+  document.getElementById('wheelCuisineChips').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    e.currentTarget.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
+    chip.classList.add('active');
+    ui.wheelFilters.cuisine = chip.dataset.value;
+    refreshWheelPool(false);
+  });
+
+  document.getElementById('wheelDiffChips').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    e.currentTarget.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
+    chip.classList.add('active');
+    ui.wheelFilters.difficulty = chip.dataset.value;
+    refreshWheelPool(false);
+  });
+
+  document.getElementById('avoidRecentToggle').addEventListener('change', (e) => {
+    ui.wheelFilters.avoidRecent = e.target.checked;
+    refreshWheelPool(false);
+  });
+
+  document.getElementById('favoritesOnlyToggle').addEventListener('change', (e) => {
+    ui.wheelFilters.favoritesOnly = e.target.checked;
+    refreshWheelPool(false);
+  });
+
+  // Wheel buttons
+  document.getElementById('spinWheelBtn').addEventListener('click', spinWheel);
+  document.getElementById('spinCenterBtn').addEventListener('click', spinWheel);
+  document.getElementById('shufflePoolBtn').addEventListener('click', () => {
+    refreshWheelPool(true);
+    showToast('已從符合條件的菜色換上一批新候選！');
+  });
+
+  // Wheel result actions
+  document.getElementById('resCookTonightBtn').addEventListener('click', () => {
+    const id = document.getElementById('wheelResultCard').dataset.recipeId;
+    if (id) logCookedDinner(id, true);
+  });
+  document.getElementById('resAddWeeklyBtn').addEventListener('click', () => {
+    const id = document.getElementById('wheelResultCard').dataset.recipeId;
+    if (id) openPickDayModal(id);
+  });
+  document.getElementById('resViewDetailBtn').addEventListener('click', () => {
+    const id = document.getElementById('wheelResultCard').dataset.recipeId;
+    if (id) openRecipeDetail(id);
+  });
+  document.getElementById('resSpinAgainBtn').addEventListener('click', spinWheel);
+
+  // Weekly actions
+  document.getElementById('autoFillWeekBtn').addEventListener('click', autoFillWeek);
+  document.getElementById('clearWeekBtn').addEventListener('click', () => {
+    if (!confirm('確定要清空本週所有已排好的晚餐嗎？')) return;
+    WEEKDAYS.forEach((d) => (state.weeklyPlan[d.key] = []));
+    saveState();
+    updateNavBadges();
+    renderWeekly();
+    showToast('已清空本週菜單');
+  });
+  document.getElementById('goShoppingFromWeeklyBtn').addEventListener('click', () => {
+    switchTab('shopping');
+  });
+
+  document.getElementById('weeklyGrid').addEventListener('click', (e) => {
+    const openDetail = e.target.closest('[data-open-detail]');
+    if (openDetail) return openRecipeDetail(openDetail.dataset.openDetail);
+
+    const markCooked = e.target.closest('[data-mark-cooked]');
+    if (markCooked) return logCookedDinner(markCooked.dataset.markCooked, false);
+
+    const removeBtn = e.target.closest('[data-remove-day]');
+    if (removeBtn) {
+      return removeRecipeFromDay(
+        removeBtn.dataset.removeDay,
+        removeBtn.dataset.removeId
+      );
+    }
+
+    const pickForDay = e.target.closest('[data-pick-for-day]');
+    if (pickForDay) return openPickRecipeModal(pickForDay.dataset.pickForDay);
+
+    const randomDay = e.target.closest('[data-random-for-day]');
+    if (randomDay) {
+      const dayKey = randomDay.dataset.randomForDay;
+      const pick = pickSmartRecipeForDay(dayKey);
+      if (pick) addRecipeToDay(dayKey, pick.id);
+      else showToast('沒有更多可排的主菜囉');
+      return;
+    }
+
+    const soupDay = e.target.closest('[data-soup-for-day]');
+    if (soupDay) {
+      haptic(8);
+      const dayKey = soupDay.dataset.soupForDay;
+      const pick = pickSmartSoupForDay(dayKey);
+      if (pick) addRecipeToDay(dayKey, pick.id);
+      else showToast('沒有更多可配的煲湯囉');
+    }
+  });
+
+  // Shopping actions
+  document.getElementById('copyShoppingListBtn').addEventListener('click', copyShoppingListToClipboard);
+  document.getElementById('uncheckAllBtn').addEventListener('click', () => {
+    state.checkedShopping = {};
+    saveState();
+    updateNavBadges();
+    renderShopping();
+    showToast('已重置所有勾選狀態');
+  });
+  document.getElementById('hidePantryToggle').addEventListener('change', (e) => {
+    state.hidePantry = e.target.checked;
+    saveState();
+    renderShopping();
+  });
+
+  document.getElementById('addExtraItemForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const nameInput = document.getElementById('extraItemName');
+    const qtyInput = document.getElementById('extraItemQty');
+    const name = nameInput.value.trim();
+    if (!name) return;
+    state.extraShoppingItems.push({
+      id: `ex_${Date.now()}`,
+      name,
+      qty: qtyInput.value.trim(),
+    });
+    nameInput.value = '';
+    qtyInput.value = '';
+    saveState();
+    updateNavBadges();
+    renderShopping();
+    showToast(`已加入「${name}」到採買清單`);
+  });
+
+  document.getElementById('shoppingListContainer').addEventListener('change', (e) => {
+    const chk = e.target.closest('[data-shop-check]');
+    if (!chk) return;
+    haptic(10);
+    state.checkedShopping[chk.dataset.shopCheck] = chk.checked;
+    saveState();
+    updateNavBadges();
+    renderShopping();
+  });
+
+  document.getElementById('shoppingListContainer').addEventListener('click', (e) => {
+    const del = e.target.closest('[data-delete-extra]');
+    if (del) {
+      const id = del.dataset.deleteExtra;
+      state.extraShoppingItems = state.extraShoppingItems.filter((x) => x.id !== id);
+      saveState();
+      updateNavBadges();
+      renderShopping();
+      return;
+    }
+    const jump = e.target.closest('[data-jump-tab]');
+    if (jump) switchTab(jump.dataset.jumpTab);
+  });
+
+  // Library & History subtabs
+  document.querySelectorAll('.seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ui.activeSubtab = btn.dataset.subtab;
+      document.querySelectorAll('.seg-btn').forEach((b) =>
+        b.classList.toggle('active', b === btn)
+      );
+      document.querySelectorAll('.subtab-panel').forEach((p) =>
+        p.classList.toggle('active', p.id === `subtab-${ui.activeSubtab}`)
+      );
+    });
+  });
+
+  document.getElementById('recipeSearchInput').addEventListener('input', (e) => {
+    ui.libraryFilters.search = e.target.value;
+    renderLibrary();
+  });
+
+  document.getElementById('libraryMealChips').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    haptic(6);
+    e.currentTarget.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
+    chip.classList.add('active');
+    ui.libraryFilters.mealType = chip.dataset.meal;
+    renderLibrary();
+  });
+
+  document.getElementById('libraryScopeChips').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    e.currentTarget.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
+    chip.classList.add('active');
+    ui.libraryFilters.scope = chip.dataset.scope;
+    renderLibrary();
+  });
+
+  document.getElementById('libraryCuisineChips').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    e.currentTarget.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
+    chip.classList.add('active');
+    ui.libraryFilters.cuisine = chip.dataset.value;
+    renderLibrary();
+  });
+
+  document.getElementById('recipeGrid').addEventListener('click', (e) => {
+    const favBtn = e.target.closest('[data-toggle-fav]');
+    if (favBtn) return toggleFavorite(favBtn.dataset.toggleFav);
+
+    const pickDay = e.target.closest('[data-open-pick-day]');
+    if (pickDay) return openPickDayModal(pickDay.dataset.openPickDay);
+
+    const detail = e.target.closest('[data-open-detail]');
+    if (detail) return openRecipeDetail(detail.dataset.openDetail);
+  });
+
+  document.querySelector('.avoid-days-control').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    state.avoidDays = Number(chip.dataset.days);
+    saveState();
+    renderHistory();
+    renderLibrary();
+    refreshWheelPool(false);
+    showToast(`已設定避開近 ${state.avoidDays} 天吃過的菜色`);
+  });
+
+  document.getElementById('historyTimeline').addEventListener('click', (e) => {
+    const del = e.target.closest('[data-delete-history]');
+    if (del) {
+      state.history = state.history.filter((h) => h.id !== del.dataset.deleteHistory);
+      saveState();
+      renderHistory();
+      renderLibrary();
+      refreshWheelPool(false);
+      showToast('已刪除該筆晚餐紀錄');
+      return;
+    }
+    const pickDay = e.target.closest('[data-open-pick-day]');
+    if (pickDay) return openPickDayModal(pickDay.dataset.openPickDay);
+
+    const detail = e.target.closest('[data-open-detail]');
+    if (detail) return openRecipeDetail(detail.dataset.openDetail);
+  });
+
+  // Add custom recipe
+  document.getElementById('openAddRecipeBtn').addEventListener('click', () => {
+    openCustomRecipeForm(null);
+  });
+  document.getElementById('addIngRowBtn').addEventListener('click', () => {
+    addIngredientFormRow();
+  });
+  document.getElementById('customRecipeForm').addEventListener('submit', saveCustomRecipe);
+
+  // Modal close handlers
+  document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+    btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
+  });
+  document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) closeModal(backdrop.id);
+    });
+  });
+
+  // Swipe-down-to-dismiss bottom sheet gesture for mobile touch devices
+  setupBottomSheetGestures();
+
+  // Recipe detail modal delegation
+  document.getElementById('recipeDetailBody').addEventListener('click', (e) => {
+    const cook = e.target.closest('[data-detail-cook]');
+    if (cook) {
+      logCookedDinner(cook.dataset.detailCook, true);
+      closeModal('recipeDetailModal');
+      return;
+    }
+    const weekly = e.target.closest('[data-detail-weekly]');
+    if (weekly) {
+      closeModal('recipeDetailModal');
+      openPickDayModal(weekly.dataset.detailWeekly);
+      return;
+    }
+    const fav = e.target.closest('[data-detail-fav]');
+    if (fav) {
+      toggleFavorite(fav.dataset.detailFav);
+      openRecipeDetail(fav.dataset.detailFav);
+      return;
+    }
+    const edit = e.target.closest('[data-edit-custom]');
+    if (edit) {
+      closeModal('recipeDetailModal');
+      openCustomRecipeForm(edit.dataset.editCustom);
+      return;
+    }
+    const del = e.target.closest('[data-delete-custom]');
+    if (del) {
+      deleteCustomRecipe(del.dataset.deleteCustom);
+    }
+  });
+
+  // Pick day modal delegation
+  document.getElementById('pickDayGrid').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-confirm-day]');
+    if (!btn || !ui.pickDayRecipeId) return;
+    addRecipeToDay(btn.dataset.confirmDay, ui.pickDayRecipeId);
+    closeModal('pickDayModal');
+  });
+
+  // Pick recipe modal delegation
+  document.getElementById('pickRecipeSearch').addEventListener('input', (e) => {
+    renderPickRecipeList(e.target.value);
+  });
+  document.getElementById('pickRecipeList').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-select-recipe]');
+    if (!btn || !ui.pickRecipeTargetDay) return;
+    addRecipeToDay(ui.pickRecipeTargetDay, btn.dataset.selectRecipe);
+    closeModal('pickRecipeModal');
+  });
+}
+
+// ==========================================
+// MOBILE BOTTOM SHEET GESTURES & PWA LIFECYCLE
+// ==========================================
+function setupBottomSheetGestures() {
+  document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
+    const card = backdrop.querySelector('.modal-card');
+    if (!card) return;
+
+    let startY = 0;
+    let currentY = 0;
+    let isDragging = false;
+
+    card.addEventListener(
+      'touchstart',
+      (e) => {
+        if (card.scrollTop > 0) return;
+        const isSheetMode =
+          window.innerWidth <= 860 || document.body.classList.contains('phone-preview');
+        if (!isSheetMode) return;
+        startY = e.touches[0].clientY;
+        currentY = startY;
+        isDragging = true;
+        card.classList.add('dragging');
+      },
+      { passive: true }
+    );
+
+    card.addEventListener(
+      'touchmove',
+      (e) => {
+        if (!isDragging) return;
+        currentY = e.touches[0].clientY;
+        const dy = currentY - startY;
+        if (dy > 0) {
+          card.style.transform = `translateY(${dy}px)`;
+        }
+      },
+      { passive: true }
+    );
+
+    card.addEventListener('touchend', () => {
+      if (!isDragging) return;
+      isDragging = false;
+      card.classList.remove('dragging');
+      const dy = currentY - startY;
+      if (dy > 90) {
+        haptic(8);
+        card.style.transform = 'translateY(100%)';
+        setTimeout(() => {
+          closeModal(backdrop.id);
+          card.style.transform = '';
+        }, 180);
+      } else {
+        card.style.transform = '';
+      }
+    });
+  });
+}
+
+let deferredInstallPrompt = null;
+let waitingWorker = null;
+
+function isStandaloneMode() {
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true
+  );
+}
+
+function initPWA() {
+  const installBtn = document.getElementById('installAppBtn');
+  const nativeSection = document.getElementById('nativeInstallSection');
+  const triggerNativeBtn = document.getElementById('triggerNativeInstallBtn');
+  const offlineBanner = document.getElementById('offlineBanner');
+  const updateBanner = document.getElementById('updateBanner');
+  const reloadAppBtn = document.getElementById('reloadAppBtn');
+
+  // Hide install button if already running as installed standalone app
+  if (isStandaloneMode() && installBtn) {
+    installBtn.classList.add('hidden');
+  }
+
+  // Capture Android / Chrome / Edge native install prompt
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    if (installBtn) installBtn.classList.remove('hidden');
+    if (nativeSection) nativeSection.classList.remove('hidden');
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    if (installBtn) installBtn.classList.add('hidden');
+    if (nativeSection) nativeSection.classList.add('hidden');
+    closeModal('installGuideModal');
+    showToast('🎉 已成功安裝「今晚煮什麼？」到主畫面！');
+  });
+
+  if (installBtn) {
+    installBtn.addEventListener('click', () => {
+      haptic(10);
+      if (deferredInstallPrompt) {
+        nativeSection?.classList.remove('hidden');
+      }
+      openModal('installGuideModal');
+    });
+  }
+
+  if (triggerNativeBtn) {
+    triggerNativeBtn.addEventListener('click', async () => {
+      if (!deferredInstallPrompt) return;
+      haptic(12);
+      deferredInstallPrompt.prompt();
+      const { outcome } = await deferredInstallPrompt.userChoice;
+      if (outcome === 'accepted') {
+        showToast('正在安裝到主畫面…');
+      }
+      deferredInstallPrompt = null;
+      nativeSection?.classList.add('hidden');
+    });
+  }
+
+  // Offline / Online awareness
+  function syncOnlineStatus() {
+    if (!offlineBanner) return;
+    offlineBanner.classList.toggle('hidden', navigator.onLine);
+  }
+  window.addEventListener('online', () => {
+    syncOnlineStatus();
+    showToast('網路已恢復連線');
+  });
+  window.addEventListener('offline', syncOnlineStatus);
+  syncOnlineStatus();
+
+  // Register Service Worker for offline caching & installability
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker
+        .register('./sw.js')
+        .then((reg) => {
+          if (reg.waiting) {
+            waitingWorker = reg.waiting;
+            updateBanner?.classList.remove('hidden');
+          }
+          reg.addEventListener('updatefound', () => {
+            const newWorker = reg.installing;
+            if (!newWorker) return;
+            newWorker.addEventListener('statechange', () => {
+              if (
+                newWorker.state === 'installed' &&
+                navigator.serviceWorker.controller
+              ) {
+                waitingWorker = newWorker;
+                updateBanner?.classList.remove('hidden');
+              }
+            });
+          });
+        })
+        .catch(() => {
+          // Non-fatal in restricted contexts
+        });
+    });
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      window.location.reload();
+    });
+  }
+
+  if (reloadAppBtn) {
+    reloadAppBtn.addEventListener('click', () => {
+      if (waitingWorker) {
+        waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+      } else {
+        window.location.reload();
+      }
+    });
+  }
+}
+
+function init() {
+  document.getElementById('todayBannerChip').textContent = getTodayDisplayLabel();
+  populateCuisineControls();
+  bindEvents();
+  initPWA();
+  updateNavBadges();
+  refreshWheelPool(true);
+  renderWeekly();
+  renderShopping();
+  renderLibrary();
+  renderHistory();
+
+  // Support PWA home-screen shortcut deep-linking (?tab=wheel|weekly|shopping|library)
+  const tabParam = new URLSearchParams(window.location.search).get('tab');
+  if (['wheel', 'weekly', 'shopping', 'library'].includes(tabParam)) {
+    switchTab(tabParam, true);
+  }
+}
+
+init();

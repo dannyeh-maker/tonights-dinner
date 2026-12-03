@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>今晚煮什麼？｜晚餐決定與一週菜單</title>
+  <meta name="description" content="終結下班後的晚餐選擇困難：懶人轉盤抽籤、一週菜單排程、自動彙整採買清單與個人私房菜庫。" />
+
+  <!-- PWA & Mobile App Meta -->
+  <meta name="theme-color" content="#FAF6F0" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="今晚煮什麼" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="appShell" class="app-shell">
+    <!-- Offline Status Banner -->
+    <div id="offlineBanner" class="status-banner offline hidden" role="status">
+      📡 目前離線中 — 菜譜、轉盤與採買清單仍可正常離線使用
+    </div>
+
+    <!-- Update Ready Banner -->
+    <div id="updateBanner" class="status-banner update hidden" role="status">
+      <span>✨ 已有新版本準備就緒</span>
+      <button id="reloadAppBtn" class="banner-btn">立即更新</button>
+    </div>
+
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">
+          <img src="./icons/icon-192.png" alt="今晚煮什麼" class="brand-icon-img" />
+        </div>
+        <div>
+          <h1 class="brand-title">今晚煮什麼？</h1>
+          <p class="brand-sub">終結每天早餐與晚餐的選擇困難</p>
+        </div>
+      </div>
+
+      <nav class="desktop-nav" aria-label="主要導覽">
+        <button class="nav-btn active" data-tab="wheel">
+          <span class="nav-icon">🎡</span>今晚抽一抽
+        </button>
+        <button class="nav-btn" data-tab="weekly">
+          <span class="nav-icon">📅</span>一週菜單
+          <span class="nav-pill" id="weeklyCountBadge">0</span>
+        </button>
+        <button class="nav-btn" data-tab="shopping">
+          <span class="nav-icon">🛒</span>採買清單
+          <span class="nav-pill" id="shoppingCountBadge">0</span>
+        </button>
+        <button class="nav-btn" data-tab="library">
+          <span class="nav-icon">📖</span>菜譜與紀錄
+        </button>
+      </nav>
+
+      <div class="header-actions">
+        <button id="installAppBtn" class="install-pill-btn" title="安裝到手機主畫面">
+          <span>📲</span><span class="install-label">安裝 App</span>
+        </button>
+        <button id="togglePhoneModeBtn" class="ghost-btn desktop-only-btn" title="切換手機寬度預覽">
+          <span>📱</span><span class="btn-label">手機預覽</span>
+        </button>
+        <button id="resetDemoBtn" class="ghost-btn" title="重設示範資料">
+          <span>↺</span><span class="btn-label">重設</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content Views -->
+    <main class="app-main">
+      <!-- TAB 1: WHEEL -->
+      <section id="tab-wheel" class="tab-panel active" aria-label="今晚抽一抽">
+        <div class="section-intro">
+          <div>
+            <h2>懶人料理轉盤</h2>
+            <p class="muted">選好早餐或午晚餐、時間與口味，交給轉盤幫你決定，系統會自動避開最近吃過的菜色。</p>
+          </div>
+          <div class="today-chip" id="todayBannerChip"></div>
+        </div>
+
+        <div class="wheel-layout">
+          <!-- Filters Card -->
+          <div class="card filter-card">
+            <div class="card-header-row">
+              <h3>篩選條件</h3>
+              <span class="match-count" id="wheelMatchCount">符合 0 道</span>
+            </div>
+
+            <div class="filter-group">
+              <label class="filter-label">🍽️ 餐點類型</label>
+              <div class="chip-row" id="wheelMealChips">
+                <button class="chip active" data-value="all">全部</button>
+                <button class="chip" data-value="main">🌙 主菜正餐</button>
+                <button class="chip" data-value="soup">🍲 煲湯湯品</button>
+                <button class="chip" data-value="breakfast">☀️ 元氣早餐</button>
+              </div>
+            </div>
+
+            <div class="filter-group">
+              <label class="filter-label">⏱️ 料理時間</label>
+              <div class="chip-row" id="wheelTimeChips">
+                <button class="chip active" data-value="all">不限</button>
+                <button class="chip" data-value="15">15 分快煮</button>
+                <button class="chip" data-value="25">25 分內</button>
+                <button class="chip" data-value="slow">慢慢燉</button>
+              </div>
+            </div>
+
+            <div class="filter-group">
+              <label class="filter-label">🍜 口味風格</label>
+              <div class="chip-row" id="wheelCuisineChips"></div>
+            </div>
+
+            <div class="filter-group">
+              <label class="filter-label">👨‍🍳 料理難度</label>
+              <div class="chip-row" id="wheelDiffChips">
+                <button class="chip active" data-value="all">不限</button>
+                <button class="chip" data-value="超簡單">超簡單</button>
+                <button class="chip" data-value="中等">中等</button>
+                <button class="chip" data-value="進階">進階大菜</button>
+              </div>
+            </div>
+
+            <div class="toggle-stack">
+              <label class="toggle-row">
+                <div>
+                  <span class="toggle-title">避開近期吃過的菜</span>
+                  <span class="toggle-desc">自動排除近 <strong id="avoidDaysLabel">7</strong> 天內煮過的料理</span>
+                </div>
+                <input type="checkbox" id="avoidRecentToggle" checked />
+                <span class="switch"></span>
+              </label>
+
+              <label class="toggle-row">
+                <div>
+                  <span class="toggle-title">只從「我的收藏」裡抽</span>
+                  <span class="toggle-desc">只抽打星收藏的拿手私房菜</span>
+                </div>
+                <input type="checkbox" id="favoritesOnlyToggle" />
+                <span class="switch"></span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Wheel Stage Card -->
+          <div class="card wheel-stage-card">
+            <div class="wheel-wrapper">
+              <div class="wheel-pointer" aria-hidden="true">▼</div>
+              <div class="wheel-canvas-wrap">
+                <canvas id="dinnerWheel" width="380" height="380"></canvas>
+                <button id="spinCenterBtn" class="wheel-center-btn" aria-label="開始旋轉轉盤">
+                  <span>抽！</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="wheel-actions">
+              <button id="spinWheelBtn" class="primary-btn lg">
+                🎡 開始幫我決定這一餐
+              </button>
+              <button id="shufflePoolBtn" class="secondary-btn" title="從符合條件的菜色中換一批放到轉盤上">
+                🔀 換一批候選
+              </button>
+            </div>
+
+            <div id="wheelEmptyNotice" class="empty-inline hidden">
+              目前篩選條件下沒有符合的菜色，試試放寬時間或關閉「只抽收藏」吧！
+            </div>
+
+            <!-- Winner Result Spotlight -->
+            <div id="wheelResultCard" class="result-spotlight hidden">
+              <div class="result-badge">✨ 這一餐就是這道！</div>
+              <div class="result-top">
+                <div class="result-emoji" id="resEmoji">🍅</div>
+                <div class="result-meta">
+                  <h3 id="resName">番茄炒蛋</h3>
+                  <div class="tag-row" id="resTags"></div>
+                </div>
+              </div>
+              <p class="result-summary" id="resSummary"></p>
+              <div class="result-ingredients" id="resIngredients"></div>
+              <div class="result-actions">
+                <button id="resCookTonightBtn" class="primary-btn">✓ 決定今天煮這道</button>
+                <button id="resAddWeeklyBtn" class="secondary-btn">📅 加入一週菜單</button>
+                <button id="resViewDetailBtn" class="ghost-btn">查看步驟</button>
+                <button id="resSpinAgainBtn" class="ghost-btn">再抽一次</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: WEEKLY PLANNER -->
+      <section id="tab-weekly" class="tab-panel" aria-label="一週菜單規劃">
+        <div class="section-intro">
+          <div>
+            <h2>一週晚餐菜單</h2>
+            <p class="muted">先排好這週想吃的菜，採買清單會自動幫你合併相同食材與份量。</p>
+          </div>
+          <div class="intro-actions">
+            <button id="autoFillWeekBtn" class="primary-btn">✨ 一鍵自動排滿一週</button>
+            <button id="clearWeekBtn" class="secondary-btn">清空本週</button>
+          </div>
+        </div>
+
+        <div class="weekly-summary-bar card">
+          <div class="summary-stat">
+            <span class="stat-label">本週已排</span>
+            <strong id="weeklyDaysFilled">0 / 7 天</strong>
+          </div>
+          <div class="summary-stat">
+            <span class="stat-label">總菜色數</span>
+            <strong id="weeklyDishesTotal">0 道</strong>
+          </div>
+          <div class="summary-stat">
+            <span class="stat-label">預估需採買</span>
+            <strong id="weeklyIngredientsTotal">0 項食材</strong>
+          </div>
+          <button id="goShoppingFromWeeklyBtn" class="secondary-btn sm">
+            查看採買清單 →
+          </button>
+        </div>
+
+        <div id="weeklyGrid" class="weekly-grid"></div>
+      </section>
+
+      <!-- TAB 3: SHOPPING LIST -->
+      <section id="tab-shopping" class="tab-panel" aria-label="採買清單">
+        <div class="section-intro">
+          <div>
+            <h2>自動彙整採買清單</h2>
+            <p class="muted">由本週菜單即時計算並自動加總重複食材，去超市邊買邊勾超輕鬆。</p>
+          </div>
+          <div class="intro-actions">
+            <button id="copyShoppingListBtn" class="primary-btn">📋 複製清單（貼 LINE）</button>
+            <button id="uncheckAllBtn" class="secondary-btn">取消全勾選</button>
+          </div>
+        </div>
+
+        <div class="card shopping-toolbar">
+          <div class="progress-wrap">
+            <div class="progress-text">
+              <span>採買進度</span>
+              <strong id="shoppingProgressText">0 / 0 項</strong>
+            </div>
+            <div class="progress-track">
+              <div id="shoppingProgressFill" class="progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <label class="inline-check">
+            <input type="checkbox" id="hidePantryToggle" />
+            <span>先隱藏「調味與常備品」</span>
+          </label>
+        </div>
+
+        <!-- Add manual extra item -->
+        <form id="addExtraItemForm" class="card extra-item-form">
+          <input
+            type="text"
+            id="extraItemName"
+            placeholder="額外想買的東西（例如：鮮奶、水果、廚房紙巾…）"
+            required
+          />
+          <input type="text" id="extraItemQty" placeholder="份量（選填）" class="qty-input" />
+          <button type="submit" class="secondary-btn">+ 加入清單</button>
+        </form>
+
+        <div id="shoppingListContainer" class="shopping-groups"></div>
+      </section>
+
+      <!-- TAB 4: LIBRARY & HISTORY -->
+      <section id="tab-library" class="tab-panel" aria-label="個人菜譜庫與紀錄">
+        <div class="section-intro">
+          <div>
+            <h2>個人菜譜與下廚紀錄</h2>
+            <p class="muted">管理你的拿手私房菜與晚餐歷史，讓系統越來越懂你。</p>
+          </div>
+          <div class="intro-actions">
+            <button id="openAddRecipeBtn" class="primary-btn">+ 新增私房菜</button>
+          </div>
+        </div>
+
+        <!-- Sub-tabs -->
+        <div class="segmented-control" role="tablist">
+          <button class="seg-btn active" data-subtab="recipes" role="tab">📚 我的菜譜庫</button>
+          <button class="seg-btn" data-subtab="history" role="tab">🕒 近期晚餐紀錄</button>
+        </div>
+
+        <!-- Subtab A: Recipes -->
+        <div id="subtab-recipes" class="subtab-panel active">
+          <div class="card library-filters">
+            <div class="search-box">
+              <span class="search-icon">🔍</span>
+              <input type="search" id="recipeSearchInput" placeholder="搜尋菜名、煲湯、早餐或食材（例如：雞湯、排骨、蛋餅、泡菜…）" />
+            </div>
+            <div class="chip-row" id="libraryMealChips">
+              <button class="chip active" data-meal="all">全部類型</button>
+              <button class="chip" data-meal="main">🌙 主菜正餐</button>
+              <button class="chip" data-meal="soup">🍲 煲湯湯品</button>
+              <button class="chip" data-meal="breakfast">☀️ 元氣早餐</button>
+            </div>
+            <div class="chip-row" id="libraryScopeChips">
+              <button class="chip active" data-scope="all">全部菜譜</button>
+              <button class="chip" data-scope="favorites">❤️ 我的收藏</button>
+              <button class="chip" data-scope="custom">✏️ 自訂私房菜</button>
+              <button class="chip" data-scope="fresh">✨ 近期沒吃過</button>
+            </div>
+            <div class="chip-row" id="libraryCuisineChips"></div>
+            <div class="muted sm-text" id="libraryCountInfo">共 112 道菜譜</div>
+          </div>
+
+          <div id="recipeGrid" class="recipe-grid"></div>
+        </div>
+
+        <!-- Subtab B: History -->
+        <div id="subtab-history" class="subtab-panel">
+          <div class="stats-grid">
+            <div class="card stat-card">
+              <span class="stat-icon">🍳</span>
+              <div>
+                <div class="stat-num" id="statTotalCooked">0</div>
+                <div class="stat-desc">累計晚餐紀錄</div>
+              </div>
+            </div>
+            <div class="card stat-card">
+              <span class="stat-icon">❤️</span>
+              <div>
+                <div class="stat-num" id="statFavoritesCount">0</div>
+                <div class="stat-desc">收藏拿手菜</div>
+              </div>
+            </div>
+            <div class="card stat-card">
+              <span class="stat-icon">🏆</span>
+              <div>
+                <div class="stat-num stat-text" id="statTopDish">尚無紀錄</div>
+                <div class="stat-desc">最常上桌的菜</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card avoid-setting-card">
+            <div>
+              <strong>防重複天數設定</strong>
+              <p class="muted sm-text">轉盤與自動排程會避開這幾天內剛吃過的料理</p>
+            </div>
+            <div class="avoid-days-control">
+              <button class="chip" data-days="3">3 天</button>
+              <button class="chip" data-days="5">5 天</button>
+              <button class="chip active" data-days="7">7 天</button>
+              <button class="chip" data-days="14">14 天</button>
+            </div>
+          </div>
+
+          <div id="historyTimeline" class="history-timeline"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Mobile Bottom Tab Bar -->
+    <nav class="mobile-bottom-nav" aria-label="行動版底部導覽">
+      <button class="m-nav-btn active" data-tab="wheel">
+        <span class="m-icon-wrap"><span class="m-icon">🎡</span></span>
+        <span>抽一抽</span>
+      </button>
+      <button class="m-nav-btn" data-tab="weekly">
+        <span class="m-icon-wrap">
+          <span class="m-icon">📅</span>
+          <span class="m-badge" id="mWeeklyBadge">0</span>
+        </span>
+        <span>一週菜單</span>
+      </button>
+      <button class="m-nav-btn" data-tab="shopping">
+        <span class="m-icon-wrap">
+          <span class="m-icon">🛒</span>
+          <span class="m-badge" id="mShoppingBadge">0</span>
+        </span>
+        <span>採買清單</span>
+      </button>
+      <button class="m-nav-btn" data-tab="library">
+        <span class="m-icon-wrap"><span class="m-icon">📖</span></span>
+        <span>菜譜紀錄</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- MODAL / BOTTOM SHEET: Recipe Detail -->
+  <div id="recipeDetailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <button class="modal-close" data-close-modal="recipeDetailModal" aria-label="關閉">✕</button>
+      <div id="recipeDetailBody"></div>
+    </div>
+  </div>
+
+  <!-- MODAL / BOTTOM SHEET: Pick Day for Weekly Menu -->
+  <div id="pickDayModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-sm">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <button class="modal-close" data-close-modal="pickDayModal" aria-label="關閉">✕</button>
+      <h3>要排在哪一天？</h3>
+      <p class="muted sm-text" id="pickDayRecipeLabel"></p>
+      <div id="pickDayGrid" class="pick-day-grid"></div>
+    </div>
+  </div>
+
+  <!-- MODAL / BOTTOM SHEET: Pick Recipe for a Weekday -->
+  <div id="pickRecipeModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <button class="modal-close" data-close-modal="pickRecipeModal" aria-label="關閉">✕</button>
+      <h3 id="pickRecipeTitle">為週一選擇晚餐</h3>
+      <div class="search-box modal-search">
+        <span class="search-icon">🔍</span>
+        <input type="search" id="pickRecipeSearch" placeholder="輸入菜名或風格篩選…" />
+      </div>
+      <div id="pickRecipeList" class="pick-recipe-list"></div>
+    </div>
+  </div>
+
+  <!-- MODAL / BOTTOM SHEET: Add / Edit Custom Recipe -->
+  <div id="addRecipeModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <button class="modal-close" data-close-modal="addRecipeModal" aria-label="關閉">✕</button>
+      <h3 id="recipeFormTitle">新增私房菜</h3>
+      <form id="customRecipeForm" class="recipe-form">
+        <input type="hidden" id="editRecipeId" />
+        <div class="form-row-2">
+          <div class="field">
+            <label for="rfName">菜名 *</label>
+            <input type="text" id="rfName" placeholder="例如：家傳滷肉、蒜蓉蝦" required />
+          </div>
+          <div class="field emoji-field">
+            <label for="rfEmoji">圖示</label>
+            <input type="text" id="rfEmoji" value="🍲" maxlength="4" />
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="field">
+            <label for="rfMealType">餐點類型</label>
+            <select id="rfMealType">
+              <option value="main">🌙 主菜正餐</option>
+              <option value="soup">🍲 煲湯湯品</option>
+              <option value="breakfast">☀️ 元氣早餐</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="rfDiff">難度</label>
+            <select id="rfDiff">
+              <option value="超簡單">超簡單</option>
+              <option value="中等">中等</option>
+              <option value="進階">進階</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="field">
+            <label for="rfCuisine">口味風格</label>
+            <select id="rfCuisine"></select>
+          </div>
+          <div class="field">
+            <label for="rfTime">時間（分）</label>
+            <input type="number" id="rfTime" min="5" max="180" value="20" required />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="rfSummary">一句話簡介（選填）</label>
+          <input type="text" id="rfSummary" placeholder="例如：超級下飯、冰箱常備食材就能做" />
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <label>食材清單（用於自動產生採買清單）</label>
+            <button type="button" id="addIngRowBtn" class="ghost-btn sm">+ 新增一項食材</button>
+          </div>
+          <div id="ingredientRows" class="ing-rows"></div>
+        </div>
+
+        <div class="field">
+          <label for="rfSteps">簡易做法步驟（每行一個步驟）</label>
+          <textarea id="rfSteps" rows="4" placeholder="1. 備料切塊&#10;2. 熱鍋炒香&#10;3. 調味起鍋"></textarea>
+        </div>
+
+        <div class="form-actions">
+          <button type="button" class="secondary-btn" data-close-modal="addRecipeModal">取消</button>
+          <button type="submit" class="primary-btn">儲存到我的菜譜庫</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL / BOTTOM SHEET: Install PWA Guide -->
+  <div id="installGuideModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-sm">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <button class="modal-close" data-close-modal="installGuideModal" aria-label="關閉">✕</button>
+      <div class="install-sheet-head">
+        <img src="./icons/icon-192.png" alt="今晚煮什麼 App 圖示" class="install-sheet-icon" />
+        <div>
+          <h3>把「今晚煮什麼？」加到主畫面</h3>
+          <p class="muted sm-text">全螢幕啟動、支援離線使用，像原生 App 一樣順手！</p>
+        </div>
+      </div>
+
+      <div id="nativeInstallSection" class="install-box hidden">
+        <button id="triggerNativeInstallBtn" class="primary-btn lg" style="width:100%">
+          📲 立即安裝到主畫面
+        </button>
+      </div>
+
+      <div id="iosInstallSteps" class="install-steps">
+        <div class="install-platform-title">🍎 iPhone / iPad（請用 Safari 開啟）</div>
+        <ol class="step-list">
+          <li>點擊畫面底部工具列的 <strong>分享按鈕（⬆️）</strong></li>
+          <li>往下滑找到並點選 <strong>「加入主畫面」</strong></li>
+          <li>點右上角 <strong>「新增」</strong>，桌面上就會出現 App 圖示！</li>
+        </ol>
+      </div>
+
+      <div id="androidInstallSteps" class="install-steps">
+        <div class="install-platform-title">🤖 Android（Chrome / Edge）</div>
+        <ol class="step-list">
+          <li>點擊瀏覽器右上角的 <strong>選單（⋮）</strong></li>
+          <li>點選 <strong>「安裝應用程式」</strong> 或 <strong>「加到主畫面」</strong></li>
+          <li>確認後即可在桌面全螢幕啟動並支援離線運作！</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

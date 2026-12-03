@@ -1,0 +1,56 @@
+{
+  "name": "今晚煮什麼？｜晚餐決定與一週菜單",
+  "short_name": "今晚煮什麼",
+  "description": "終結下班後的晚餐選擇困難：懶人轉盤抽籤、一週菜單排程、自動彙整採買清單與個人私房菜庫。",
+  "lang": "zh-Hant",
+  "start_url": "./?source=pwa",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FAF6F0",
+  "theme_color": "#D95D39",
+  "categories": ["food", "lifestyle", "utilities"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "今晚抽一抽",
+      "short_name": "抽晚餐",
+      "description": "打開懶人轉盤馬上決定今晚菜色",
+      "url": "./?tab=wheel",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "一週菜單",
+      "short_name": "一週菜單",
+      "description": "查看或排定本週晚餐計畫",
+      "url": "./?tab=weekly",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "採買清單",
+      "short_name": "採買清單",
+      "description": "打開超市採買清單邊買邊勾",
+      "url": "./?tab=shopping",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}
