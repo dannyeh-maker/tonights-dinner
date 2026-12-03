@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tonights-dinner-pwa-v4';
+const CACHE_NAME = 'tonights-dinner-pwa-v5';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -15,10 +15,7 @@ const APP_SHELL_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL_ASSETS))
-      .then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL_ASSETS))
   );
 });
 

@@ -1857,11 +1857,15 @@ function initPWA() {
 
   // Register Service Worker for offline caching & installability
   if ('serviceWorker' in navigator) {
+    let swRegistration = null;
+    let isRefreshing = false;
+
     window.addEventListener('load', () => {
       navigator.serviceWorker
-        .register('./sw.js')
+        .register('./sw.js', { updateViaCache: 'none' })
         .then((reg) => {
-          if (reg.waiting) {
+          swRegistration = reg;
+          if (reg.waiting && navigator.serviceWorker.controller) {
             waitingWorker = reg.waiting;
             updateBanner?.classList.remove('hidden');
           }
@@ -1884,13 +1888,25 @@ function initPWA() {
         });
     });
 
+    // Check for updates automatically when returning to the PWA on iPhone/Android
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && swRegistration) {
+        swRegistration.update().catch(() => {});
+      }
+    });
+
     navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (isRefreshing) return;
+      isRefreshing = true;
       window.location.reload();
     });
   }
 
   if (reloadAppBtn) {
     reloadAppBtn.addEventListener('click', () => {
+      haptic(10);
+      reloadAppBtn.disabled = true;
+      reloadAppBtn.textContent = '更新中…';
       if (waitingWorker) {
         waitingWorker.postMessage({ type: 'SKIP_WAITING' });
       } else {
