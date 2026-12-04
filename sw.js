@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tonights-dinner-pwa-v7';
+const CACHE_NAME = 'tonights-dinner-pwa-v8';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -13,9 +13,20 @@ const APP_SHELL_ASSETS = [
   './icons/apple-touch-icon.png',
 ];
 
+// Force-bypass browser HTTP cache (e.g. GitHub Pages 10-min max-age) during install
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL_ASSETS))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        APP_SHELL_ASSETS.map(async (asset) => {
+          const freshReq = new Request(asset, { cache: 'reload' });
+          const res = await fetch(freshReq);
+          if (res && res.ok) {
+            await cache.put(asset, res);
+          }
+        })
+      )
+    )
   );
 });
 
@@ -46,13 +57,15 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
 
-  // Navigation requests: network-first with offline fallback to cached index.html
+  // Navigation requests: network-first (bypass stale HTTP cache) with offline fallback
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)
+      fetch(new Request('./index.html', { cache: 'no-cache' }))
         .then((res) => {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone));
+          if (res && res.ok) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone));
+          }
           return res;
         })
         .catch(() => caches.match('./index.html'))
@@ -60,13 +73,32 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Same-origin static assets: stale-while-revalidate for fast startup + fresh updates
+  // Same-origin assets
   if (url.origin === self.location.origin) {
+    const isCodeAsset = /\.(html|js|css|webmanifest)$/i.test(url.pathname);
+
+    if (isCodeAsset) {
+      // Network-first with ETag revalidation so updates always land immediately when online
+      event.respondWith(
+        fetch(new Request(req.url, { cache: 'no-cache' }))
+          .then((res) => {
+            if (res && res.ok) {
+              const clone = res.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+            }
+            return res;
+          })
+          .catch(() => caches.match(req))
+      );
+      return;
+    }
+
+    // Images/icons: cache-first with background refresh
     event.respondWith(
       caches.match(req).then((cached) => {
         const networkFetch = fetch(req)
           .then((res) => {
-            if (res && res.status === 200) {
+            if (res && res.ok) {
               const clone = res.clone();
               caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
             }
@@ -80,7 +112,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // External assets (e.g., Google Fonts): cache-first with network fallback
+  // External assets (Google Fonts): cache-first with network fallback
   if (
     url.hostname.includes('fonts.googleapis.com') ||
     url.hostname.includes('fonts.gstatic.com')
@@ -90,7 +122,7 @@ self.addEventListener('fetch', (event) => {
         if (cached) return cached;
         return fetch(req)
           .then((res) => {
-            if (res && res.status === 200) {
+            if (res && res.ok) {
               const clone = res.clone();
               caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
             }

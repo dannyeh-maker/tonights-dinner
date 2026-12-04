@@ -5,7 +5,7 @@ import {
   WEEKDAYS,
 } from './recipes.js';
 
-const APP_VERSION = 'v1.7';
+const APP_VERSION = 'v1.8';
 const STORAGE_KEY = 'tonights_dinner_proto_v1';
 
 const WHEEL_PALETTE = [
