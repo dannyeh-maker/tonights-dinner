@@ -5,8 +5,34 @@ import {
   WEEKDAYS,
 } from './recipes.js';
 
-const APP_VERSION = 'v1.8';
+const APP_VERSION = 'v2.0';
 const STORAGE_KEY = 'tonights_dinner_proto_v1';
+
+const SERVING_PRESETS = {
+  1: { label: '1 人獨享', short: '👤 1 人', dishes: 1, soups: 1, includeSide: false, scale: 0.5 },
+  2: { label: '夫妻 2 人', short: '👫 夫妻 2 人', dishes: 2, soups: 1, includeSide: false, scale: 1 },
+  3: { label: '3 人小家庭', short: '👨‍👩‍👦 3 人', dishes: 3, soups: 1, includeSide: false, scale: 1.5 },
+  4: { label: '4 人家庭', short: '👨‍👩‍👧‍👦 4 人', dishes: 4, soups: 1, includeSide: true, scale: 2 },
+  6: { label: '6 人聚餐', short: '🏮 6 人聚餐', dishes: 5, soups: 1, includeSide: true, scale: 3 },
+};
+
+function getServingPreset(servings) {
+  return SERVING_PRESETS[servings] || SERVING_PRESETS[2];
+}
+
+function defaultMealSettings() {
+  return {
+    servings: 2,
+    dishCount: 2,
+    soupCount: 1,
+    includeSide: false,
+    cuisines: [], // empty = all cuisines mixed
+    includeBreakfast: true,
+    breakfastCuisine: 'all',
+    avoidRecent: true,
+    overwriteWeek: true,
+  };
+}
 
 const WHEEL_PALETTE = [
   '#E76F51',
@@ -42,10 +68,20 @@ function createInitialState() {
     customRecipes: [],
     favorites: ['r01', 'r02', 'r07', 'r10'],
     avoidDays: 7,
-    weeklyPlan: {
-      mon: ['r01', 'r05'],
+    mealSettings: defaultMealSettings(),
+    weeklyBreakfast: {
+      mon: ['r83'],
       tue: [],
-      wed: ['r02'],
+      wed: ['r90'],
+      thu: [],
+      fri: ['r85'],
+      sat: [],
+      sun: [],
+    },
+    weeklyPlan: {
+      mon: ['r01', 'r05', 'r101'],
+      tue: [],
+      wed: ['r02', 'r113'],
       thu: [],
       fri: ['r04'],
       sat: [],
@@ -65,13 +101,29 @@ function createInitialState() {
 }
 
 function loadState() {
+  const init = createInitialState();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialState();
+    if (!raw) return init;
     const parsed = JSON.parse(raw);
-    return { ...createInitialState(), ...parsed };
+    const mergedWeeklyBreakfast = {
+      mon: [],
+      tue: [],
+      wed: [],
+      thu: [],
+      fri: [],
+      sat: [],
+      sun: [],
+      ...(parsed.weeklyBreakfast || {}),
+    };
+    return {
+      ...init,
+      ...parsed,
+      mealSettings: { ...defaultMealSettings(), ...(parsed.mealSettings || {}) },
+      weeklyBreakfast: mergedWeeklyBreakfast,
+    };
   } catch {
-    return createInitialState();
+    return init;
   }
 }
 
@@ -84,7 +136,13 @@ function saveState() {
 // Runtime UI state
 const ui = {
   activeTab: 'wheel',
+  homeMode: 'combo',
   activeSubtab: 'recipes',
+  currentCombo: {
+    breakfast: null,
+    dishes: [],
+    soups: [],
+  },
   wheelFilters: {
     mealType: 'all',
     time: 'all',
@@ -104,7 +162,9 @@ const ui = {
     cuisine: 'all',
   },
   pickDayRecipeId: null,
+  pickDayMode: 'single', // 'single' | 'combo'
   pickRecipeTargetDay: null,
+  pickRecipeSlot: 'main', // 'main' | 'breakfast'
 };
 
 // Helpers
@@ -176,6 +236,17 @@ function formatNumber(n) {
   return Number.isInteger(rounded) ? String(rounded) : String(rounded);
 }
 
+function scaleAmount(amount, unit, scale) {
+  const num = Number(amount) || 0;
+  if (!num || scale === 1) return num;
+  const raw = num * scale;
+  const cleanUnit = (unit || '').trim();
+  if ((cleanUnit === '克' || cleanUnit === '毫升') && raw >= 40) {
+    return Math.round(raw / 10) * 10;
+  }
+  return Math.max(0.5, Math.round(raw * 2) / 2);
+}
+
 function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -245,10 +316,9 @@ function closeModal(id) {
 }
 
 function updateNavBadges() {
-  const weeklyDishCount = Object.values(state.weeklyPlan).reduce(
-    (sum, arr) => sum + arr.length,
-    0
-  );
+  const weeklyDishCount =
+    Object.values(state.weeklyPlan).reduce((sum, arr) => sum + arr.length, 0) +
+    Object.values(state.weeklyBreakfast).reduce((sum, arr) => sum + arr.length, 0);
   document.getElementById('weeklyCountBadge').textContent = weeklyDishCount;
   const mWeekly = document.getElementById('mWeeklyBadge');
   if (mWeekly) {
@@ -264,6 +334,325 @@ function updateNavBadges() {
     mShop.textContent = remaining;
     mShop.classList.toggle('zero', remaining === 0);
   }
+}
+
+// ==========================================
+// TAB 1A: SERVINGS-BASED COMBO COMPOSER (依人數配菜)
+// ==========================================
+function matchesSelectedCuisines(recipe, cuisines) {
+  if (!cuisines || cuisines.length === 0) return true;
+  if (cuisines.includes('banquet') && getMealType(recipe) === 'banquet') return true;
+  return cuisines.includes(recipe.cuisine);
+}
+
+function pickFromPool(primaryPool, fallbackPool, excludeSet, avoidRecent) {
+  const filterFresh = (arr) =>
+    arr.filter((r) => !excludeSet.has(r.id) && (!avoidRecent || !isRecentlyCooked(r.id)));
+  const filterNonDup = (arr) => arr.filter((r) => !excludeSet.has(r.id));
+
+  let candidates = filterFresh(primaryPool);
+  if (!candidates.length) candidates = filterNonDup(primaryPool);
+  if (!candidates.length && fallbackPool) candidates = filterFresh(fallbackPool);
+  if (!candidates.length && fallbackPool) candidates = filterNonDup(fallbackPool);
+  if (!candidates.length) return null;
+
+  return candidates[Math.floor(Math.random() * candidates.length)];
+}
+
+function pickBreakfastRecipe(breakfastCuisine, excludeSet, avoidRecent) {
+  const allBreakfasts = getAllRecipes().filter((r) => getMealType(r) === 'breakfast');
+  const preferred =
+    breakfastCuisine && breakfastCuisine !== 'all'
+      ? allBreakfasts.filter((r) => r.cuisine === breakfastCuisine)
+      : allBreakfasts;
+  return pickFromPool(preferred, allBreakfasts, excludeSet, avoidRecent);
+}
+
+function pickMainOrBanquetRecipe(cuisines, excludeSet, avoidRecent) {
+  const all = getAllRecipes();
+  const onlyBanquet = cuisines.length === 1 && cuisines[0] === 'banquet';
+  const primaryBase = onlyBanquet
+    ? all.filter((r) => getMealType(r) === 'banquet')
+    : all.filter((r) => {
+        const mt = getMealType(r);
+        return (mt === 'main' || mt === 'banquet') && matchesSelectedCuisines(r, cuisines);
+      });
+  const fallbackBase = all.filter((r) => {
+    const mt = getMealType(r);
+    return mt === 'main' || mt === 'banquet';
+  });
+  return pickFromPool(primaryBase, fallbackBase, excludeSet, avoidRecent);
+}
+
+function pickSideRecipe(cuisines, excludeSet, avoidRecent) {
+  const allSides = getAllRecipes().filter((r) => getMealType(r) === 'side');
+  const preferred = allSides.filter((r) => matchesSelectedCuisines(r, cuisines));
+  return pickFromPool(preferred, allSides, excludeSet, avoidRecent);
+}
+
+function pickSoupRecipe(cuisines, excludeSet, avoidRecent) {
+  const allSoups = getAllRecipes().filter((r) => getMealType(r) === 'soup');
+  const preferred = allSoups.filter((r) => matchesSelectedCuisines(r, cuisines));
+  return pickFromPool(preferred, allSoups, excludeSet, avoidRecent);
+}
+
+function buildDayCombo(settings, weekUsedBreakfast = new Set(), weekUsedDinner = new Set()) {
+  const dayBreakfast = [];
+  const dayDishes = [];
+  const daySoups = [];
+
+  if (settings.includeBreakfast) {
+    const bf = pickBreakfastRecipe(
+      settings.breakfastCuisine,
+      weekUsedBreakfast,
+      settings.avoidRecent
+    );
+    if (bf) {
+      dayBreakfast.push(bf.id);
+      weekUsedBreakfast.add(bf.id);
+    }
+  }
+
+  const localUsed = new Set(weekUsedDinner);
+  const dishTotal = Math.max(1, Number(settings.dishCount) || 2);
+  const wantSide = settings.includeSide && dishTotal >= 2;
+  const mainTarget = wantSide ? dishTotal - 1 : dishTotal;
+
+  for (let i = 0; i < mainTarget; i++) {
+    const pick = pickMainOrBanquetRecipe(settings.cuisines, localUsed, settings.avoidRecent);
+    if (pick) {
+      dayDishes.push(pick.id);
+      localUsed.add(pick.id);
+      weekUsedDinner.add(pick.id);
+    }
+  }
+
+  if (wantSide) {
+    const sidePick = pickSideRecipe(settings.cuisines, localUsed, settings.avoidRecent);
+    if (sidePick) {
+      dayDishes.push(sidePick.id);
+      localUsed.add(sidePick.id);
+      weekUsedDinner.add(sidePick.id);
+    }
+  }
+
+  const soupTotal = Math.max(0, Number(settings.soupCount) || 0);
+  for (let i = 0; i < soupTotal; i++) {
+    const sp = pickSoupRecipe(settings.cuisines, localUsed, settings.avoidRecent);
+    if (sp) {
+      daySoups.push(sp.id);
+      localUsed.add(sp.id);
+      weekUsedDinner.add(sp.id);
+    }
+  }
+
+  return {
+    breakfast: dayBreakfast[0] || null,
+    dishes: dayDishes,
+    soups: daySoups,
+  };
+}
+
+function generateMealCombo(animateToast = false) {
+  const s = state.mealSettings;
+  const result = buildDayCombo(s, new Set(), new Set());
+  ui.currentCombo = result;
+  renderComboStage();
+  if (animateToast) {
+    const preset = getServingPreset(s.servings);
+    showToast(`已為「${preset.label}」重新配好 ${s.dishCount} 菜 ${s.soupCount} 湯！`);
+  }
+}
+
+function swapComboSlot(kind, index = 0) {
+  haptic(8);
+  const s = state.mealSettings;
+  if (kind === 'breakfast') {
+    const exclude = new Set(ui.currentCombo.breakfast ? [ui.currentCombo.breakfast] : []);
+    const next = pickBreakfastRecipe(s.breakfastCuisine, exclude, s.avoidRecent);
+    if (next) {
+      ui.currentCombo.breakfast = next.id;
+      renderComboStage();
+      showToast(`早餐已換成「${next.name}」`);
+    }
+    return;
+  }
+
+  const exclude = new Set([...ui.currentCombo.dishes, ...ui.currentCombo.soups]);
+  if (kind === 'dish') {
+    const oldId = ui.currentCombo.dishes[index];
+    const oldRecipe = getRecipeById(oldId);
+    const isOldSide = oldRecipe && getMealType(oldRecipe) === 'side';
+    const next = isOldSide
+      ? pickSideRecipe(s.cuisines, exclude, s.avoidRecent)
+      : pickMainOrBanquetRecipe(s.cuisines, exclude, s.avoidRecent);
+    if (next) {
+      ui.currentCombo.dishes[index] = next.id;
+      renderComboStage();
+      showToast(`已單獨替換為「${next.name}」`);
+    }
+  } else if (kind === 'soup') {
+    const next = pickSoupRecipe(s.cuisines, exclude, s.avoidRecent);
+    if (next) {
+      ui.currentCombo.soups[index] = next.id;
+      renderComboStage();
+      showToast(`湯品已換成「${next.name}」`);
+    }
+  }
+}
+
+function syncComboControlsUI() {
+  const s = state.mealSettings;
+  const preset = getServingPreset(s.servings);
+
+  document.getElementById('comboSummaryBadge').textContent =
+    `${s.servings} 人 · ${s.dishCount} 菜 ${s.soupCount} 湯${s.includeBreakfast ? ' ＋早餐' : ''}`;
+  document.getElementById('comboAvoidDaysLabel').textContent = state.avoidDays;
+  document.getElementById('comboStageTitle').textContent =
+    `為「${preset.label}」配好的菜單（${s.dishCount} 菜 ${s.soupCount} 湯）`;
+
+  document.querySelectorAll('#comboServingsChips .chip').forEach((c) => {
+    c.classList.toggle('active', Number(c.dataset.servings) === s.servings);
+  });
+  document.querySelectorAll('#comboDishCountChips .chip').forEach((c) => {
+    c.classList.toggle('active', Number(c.dataset.dishes) === s.dishCount);
+  });
+  document.querySelectorAll('#comboSoupCountChips .chip').forEach((c) => {
+    c.classList.toggle('active', Number(c.dataset.soups) === s.soupCount);
+  });
+  document.querySelectorAll('#comboCuisineChips .chip').forEach((c) => {
+    const val = c.dataset.value;
+    if (val === 'all') {
+      c.classList.toggle('active', s.cuisines.length === 0);
+    } else {
+      c.classList.toggle('active', s.cuisines.includes(val));
+    }
+  });
+  document.querySelectorAll('#comboBreakfastCuisineChips .chip').forEach((c) => {
+    c.classList.toggle('active', c.dataset.value === s.breakfastCuisine);
+  });
+
+  document.getElementById('comboIncludeSideToggle').checked = !!s.includeSide;
+  document.getElementById('comboIncludeBreakfastToggle').checked = !!s.includeBreakfast;
+  document.getElementById('comboAvoidRecentToggle').checked = !!s.avoidRecent;
+  document
+    .getElementById('comboBreakfastCuisineWrap')
+    .classList.toggle('hidden', !s.includeBreakfast);
+}
+
+function renderComboDishRow(recipeId, kind, idx) {
+  const r = getRecipeById(recipeId);
+  if (!r) return '';
+  return `
+    <div class="combo-dish-row">
+      <div class="combo-dish-left" data-open-detail="${r.id}">
+        <div class="combo-dish-emoji">${r.emoji}</div>
+        <div style="min-width:0">
+          <div class="combo-dish-name">${escapeHtml(r.name)}</div>
+          <div class="tag-row" style="margin-top:4px">
+            ${renderMealBadge(r)}
+            <span class="tag cuisine">${escapeHtml(r.cuisine)}</span>
+            <span class="tag">⏱️ ${r.time} 分</span>
+            <span class="tag">${escapeHtml(r.difficulty)}</span>
+          </div>
+        </div>
+      </div>
+      <button class="secondary-btn sm" data-swap-kind="${kind}" data-swap-idx="${idx}" title="只換掉這一道">
+        🔄 換一道
+      </button>
+    </div>
+  `;
+}
+
+function renderComboStage() {
+  syncComboControlsUI();
+  const area = document.getElementById('comboResultArea');
+  if (!area) return;
+
+  const s = state.mealSettings;
+  const groups = [];
+
+  if (s.includeBreakfast && ui.currentCombo.breakfast) {
+    groups.push(`
+      <div class="combo-group breakfast-group">
+        <div class="combo-group-head">
+          <span>☀️ 獨立早餐</span>
+          <span>1 道</span>
+        </div>
+        ${renderComboDishRow(ui.currentCombo.breakfast, 'breakfast', 0)}
+      </div>
+    `);
+  }
+
+  if (ui.currentCombo.dishes.length > 0) {
+    groups.push(`
+      <div class="combo-group">
+        <div class="combo-group-head">
+          <span>🍽️ 正餐菜色${s.includeSide && s.dishCount >= 2 ? '（含 1 道開胃小菜）' : ''}</span>
+          <span>${ui.currentCombo.dishes.length} 菜</span>
+        </div>
+        ${ui.currentCombo.dishes.map((id, i) => renderComboDishRow(id, 'dish', i)).join('')}
+      </div>
+    `);
+  }
+
+  if (ui.currentCombo.soups.length > 0) {
+    groups.push(`
+      <div class="combo-group soup-group">
+        <div class="combo-group-head">
+          <span>🍲 搭配煲湯</span>
+          <span>${ui.currentCombo.soups.length} 湯</span>
+        </div>
+        ${ui.currentCombo.soups.map((id, i) => renderComboDishRow(id, 'soup', i)).join('')}
+      </div>
+    `);
+  }
+
+  area.innerHTML = groups.join('');
+}
+
+function assignComboToDay(dayKey, alsoLogCooked = false) {
+  const { breakfast, dishes, soups } = ui.currentCombo;
+  if (breakfast) {
+    if (!state.weeklyBreakfast[dayKey]) state.weeklyBreakfast[dayKey] = [];
+    if (!state.weeklyBreakfast[dayKey].includes(breakfast)) {
+      state.weeklyBreakfast[dayKey].push(breakfast);
+    }
+  }
+  const mainList = [...dishes, ...soups];
+  if (!state.weeklyPlan[dayKey]) state.weeklyPlan[dayKey] = [];
+  mainList.forEach((id) => {
+    if (!state.weeklyPlan[dayKey].includes(id)) {
+      state.weeklyPlan[dayKey].push(id);
+    }
+  });
+
+  if (alsoLogCooked) {
+    const allIds = [...(breakfast ? [breakfast] : []), ...mainList];
+    const nowIso = new Date().toISOString();
+    allIds.forEach((rid) => {
+      state.history.unshift({
+        id: `h_${Date.now()}_${rid}`,
+        recipeId: rid,
+        cookedAt: nowIso,
+      });
+    });
+  }
+
+  saveState();
+  updateNavBadges();
+  renderWeekly();
+  renderShopping();
+  renderLibrary();
+  renderHistory();
+  refreshWheelPool(false);
+
+  const dayLabel = WEEKDAYS.find((d) => d.key === dayKey)?.label || '今天';
+  showToast(
+    alsoLogCooked
+      ? `已將這組配菜加入${dayLabel}並記入下廚紀錄！`
+      : `已將整組配菜（含早餐／湯）加入${dayLabel}菜單！`
+  );
 }
 
 // ==========================================
@@ -480,27 +869,48 @@ function showWheelWinner(recipe) {
 }
 
 // ==========================================
-// TAB 2: WEEKLY MENU PLANNER
+// TAB 2: WEEKLY MENU PLANNER (BREAKFAST + DINNER)
 // ==========================================
-function addRecipeToDay(dayKey, recipeId) {
-  if (!state.weeklyPlan[dayKey]) state.weeklyPlan[dayKey] = [];
-  if (state.weeklyPlan[dayKey].includes(recipeId)) {
-    showToast('這一天已經排過這道菜囉！');
-    return;
+function addRecipeToDay(dayKey, recipeId, forceSlot = null) {
+  const recipe = getRecipeById(recipeId);
+  const slot =
+    forceSlot || (recipe && getMealType(recipe) === 'breakfast' ? 'breakfast' : 'main');
+
+  if (slot === 'breakfast') {
+    if (!state.weeklyBreakfast[dayKey]) state.weeklyBreakfast[dayKey] = [];
+    if (state.weeklyBreakfast[dayKey].includes(recipeId)) {
+      showToast('這一天已經排過這道早餐囉！');
+      return;
+    }
+    state.weeklyBreakfast[dayKey].push(recipeId);
+  } else {
+    if (!state.weeklyPlan[dayKey]) state.weeklyPlan[dayKey] = [];
+    if (state.weeklyPlan[dayKey].includes(recipeId)) {
+      showToast('這一天已經排過這道菜囉！');
+      return;
+    }
+    state.weeklyPlan[dayKey].push(recipeId);
   }
-  state.weeklyPlan[dayKey].push(recipeId);
+
   saveState();
   updateNavBadges();
   renderWeekly();
   const dayLabel = WEEKDAYS.find((d) => d.key === dayKey)?.label || '';
-  const recipe = getRecipeById(recipeId);
-  showToast(`已將「${recipe?.name}」加入${dayLabel}晚餐`);
+  showToast(
+    `已將「${recipe?.name}」加入${dayLabel}${slot === 'breakfast' ? '早餐' : '正餐'}`
+  );
 }
 
-function removeRecipeFromDay(dayKey, recipeId) {
-  state.weeklyPlan[dayKey] = (state.weeklyPlan[dayKey] || []).filter(
-    (id) => id !== recipeId
-  );
+function removeRecipeFromDay(dayKey, recipeId, slot = 'main') {
+  if (slot === 'breakfast') {
+    state.weeklyBreakfast[dayKey] = (state.weeklyBreakfast[dayKey] || []).filter(
+      (id) => id !== recipeId
+    );
+  } else {
+    state.weeklyPlan[dayKey] = (state.weeklyPlan[dayKey] || []).filter(
+      (id) => id !== recipeId
+    );
+  }
   saveState();
   updateNavBadges();
   renderWeekly();
@@ -508,57 +918,143 @@ function removeRecipeFromDay(dayKey, recipeId) {
 
 function pickSmartRecipeForDay(dayKey) {
   const alreadyThisWeek = new Set(Object.values(state.weeklyPlan).flat());
-  const all = getAllRecipes();
-  const mains = all.filter((r) => getMealType(r) === 'main');
-
-  // Priority 1: Main dish, not in this week AND not recently cooked
-  let pool = mains.filter((r) => !alreadyThisWeek.has(r.id) && !isRecentlyCooked(r.id));
-  // Priority 2: Main dish not in this week
-  if (!pool.length) pool = mains.filter((r) => !alreadyThisWeek.has(r.id));
-  // Priority 3: Any recipe not in this week
-  if (!pool.length) pool = all.filter((r) => !alreadyThisWeek.has(r.id));
-  // Priority 4: Any recipe not already on that specific day
-  if (!pool.length) {
-    pool = all.filter((r) => !(state.weeklyPlan[dayKey] || []).includes(r.id));
-  }
-  if (!pool.length) return null;
-
-  return pool[Math.floor(Math.random() * pool.length)];
+  return pickMainOrBanquetRecipe(
+    state.mealSettings.cuisines,
+    alreadyThisWeek,
+    state.mealSettings.avoidRecent
+  );
 }
 
 function pickSmartSoupForDay(dayKey) {
   const alreadyThisWeek = new Set(Object.values(state.weeklyPlan).flat());
-  const soups = getAllRecipes().filter((r) => getMealType(r) === 'soup');
+  return pickSoupRecipe(
+    state.mealSettings.cuisines,
+    alreadyThisWeek,
+    state.mealSettings.avoidRecent
+  );
+}
 
-  let pool = soups.filter((r) => !alreadyThisWeek.has(r.id) && !isRecentlyCooked(r.id));
-  if (!pool.length) pool = soups.filter((r) => !alreadyThisWeek.has(r.id));
-  if (!pool.length) {
-    pool = soups.filter((r) => !(state.weeklyPlan[dayKey] || []).includes(r.id));
-  }
-  if (!pool.length) return null;
+function pickSmartBreakfastForDay(dayKey) {
+  const alreadyThisWeek = new Set(Object.values(state.weeklyBreakfast).flat());
+  return pickBreakfastRecipe(
+    state.mealSettings.breakfastCuisine,
+    alreadyThisWeek,
+    state.mealSettings.avoidRecent
+  );
+}
 
-  return pool[Math.floor(Math.random() * pool.length)];
+function syncAutoFillModalUI() {
+  const s = state.mealSettings;
+  document.getElementById('afAvoidDaysLabel').textContent = state.avoidDays;
+
+  document.querySelectorAll('#afServingsChips .chip').forEach((c) => {
+    c.classList.toggle('active', Number(c.dataset.servings) === s.servings);
+  });
+  document.querySelectorAll('#afDishCountChips .chip').forEach((c) => {
+    c.classList.toggle('active', Number(c.dataset.dishes) === s.dishCount);
+  });
+  document.querySelectorAll('#afSoupCountChips .chip').forEach((c) => {
+    c.classList.toggle('active', Number(c.dataset.soups) === s.soupCount);
+  });
+  document.querySelectorAll('#afCuisineChips .chip').forEach((c) => {
+    const val = c.dataset.value;
+    if (val === 'all') {
+      c.classList.toggle('active', s.cuisines.length === 0);
+    } else {
+      c.classList.toggle('active', s.cuisines.includes(val));
+    }
+  });
+  document.querySelectorAll('#afBreakfastCuisineChips .chip').forEach((c) => {
+    c.classList.toggle('active', c.dataset.value === s.breakfastCuisine);
+  });
+
+  document.getElementById('afIncludeSideToggle').checked = !!s.includeSide;
+  document.getElementById('afIncludeBreakfastToggle').checked = !!s.includeBreakfast;
+  document.getElementById('afAvoidRecentToggle').checked = !!s.avoidRecent;
+  document.getElementById('afOverwriteToggle').checked = !!s.overwriteWeek;
+  document
+    .getElementById('afBreakfastCuisineWrap')
+    .classList.toggle('hidden', !s.includeBreakfast);
+}
+
+function openAutoFillWeekModal() {
+  syncAutoFillModalUI();
+  openModal('autoFillWeekModal');
 }
 
 function autoFillWeek() {
-  let filled = 0;
+  const s = state.mealSettings;
+  const overwrite = !!s.overwriteWeek;
+
+  const weekUsedBreakfast = new Set(
+    overwrite ? [] : Object.values(state.weeklyBreakfast).flat()
+  );
+  const weekUsedDinner = new Set(
+    overwrite ? [] : Object.values(state.weeklyPlan).flat()
+  );
+
+  let filledDays = 0;
   WEEKDAYS.forEach((d) => {
-    if (!state.weeklyPlan[d.key] || state.weeklyPlan[d.key].length === 0) {
-      const pick = pickSmartRecipeForDay(d.key);
-      if (pick) {
-        state.weeklyPlan[d.key] = [pick.id];
-        filled++;
-      }
+    const existingMain = state.weeklyPlan[d.key] || [];
+    const existingBf = state.weeklyBreakfast[d.key] || [];
+    const needMain = overwrite || existingMain.length === 0;
+    const needBf = s.includeBreakfast && (overwrite || existingBf.length === 0);
+
+    if (!needMain && !needBf) return;
+
+    const combo = buildDayCombo(
+      { ...s, includeBreakfast: needBf },
+      weekUsedBreakfast,
+      weekUsedDinner
+    );
+
+    if (needBf && combo.breakfast) {
+      state.weeklyBreakfast[d.key] = [combo.breakfast];
+    } else if (overwrite && !s.includeBreakfast) {
+      state.weeklyBreakfast[d.key] = [];
     }
+
+    if (needMain) {
+      state.weeklyPlan[d.key] = [...combo.dishes, ...combo.soups];
+    }
+    filledDays++;
   });
+
   saveState();
   updateNavBadges();
   renderWeekly();
-  if (filled > 0) {
-    showToast(`已幫你自動排好 ${filled} 天的不重複晚餐，採買清單同步更新！`);
+  renderShopping();
+  renderComboStage();
+  closeModal('autoFillWeekModal');
+
+  const preset = getServingPreset(s.servings);
+  if (filledDays > 0) {
+    showToast(
+      `已依「${preset.label} · ${s.dishCount}菜${s.soupCount}湯${s.includeBreakfast ? '＋早餐' : ''}」排好 ${filledDays} 天不重複菜單！`
+    );
   } else {
-    showToast('本週 7 天都已經排滿囉！');
+    showToast('本週 7 天都已經排滿囉（可勾選「覆蓋已排天數」重排）！');
   }
+}
+
+function renderPlannedDishItem(id, dayKey, slot) {
+  const r = getRecipeById(id);
+  if (!r) return '';
+  return `
+    <div class="planned-dish">
+      <div class="planned-dish-info" data-open-detail="${r.id}">
+        <span class="planned-dish-emoji">${r.emoji}</span>
+        <div style="min-width:0">
+          <div class="planned-dish-name">${escapeHtml(r.name)}</div>
+          <div class="planned-dish-sub">${getMealPrefix(r)}${escapeHtml(r.cuisine)} · ${r.time} 分</div>
+        </div>
+      </div>
+      <div class="planned-dish-btns">
+        <button class="icon-btn cooked" data-mark-cooked="${r.id}" title="標記已煮（記入紀錄）">✓</button>
+        <button class="icon-btn" data-remove-day="${dayKey}" data-remove-id="${r.id}" data-remove-slot="${slot}" title="移除">✕</button>
+      </div>
+    </div>
+  `;
 }
 
 function renderWeekly() {
@@ -566,37 +1062,25 @@ function renderWeekly() {
   const grid = document.getElementById('weeklyGrid');
 
   let daysFilled = 0;
+  let totalBreakfasts = 0;
   let totalDishes = 0;
 
   grid.innerHTML = WEEKDAYS.map((day) => {
-    const ids = state.weeklyPlan[day.key] || [];
-    if (ids.length > 0) daysFilled++;
-    totalDishes += ids.length;
+    const bfIds = state.weeklyBreakfast[day.key] || [];
+    const mainIds = state.weeklyPlan[day.key] || [];
+    if (bfIds.length > 0 || mainIds.length > 0) daysFilled++;
+    totalBreakfasts += bfIds.length;
+    totalDishes += mainIds.length;
+
+    const bfHtml =
+      bfIds.length === 0
+        ? `<div class="day-breakfast-empty">尚未安排早餐</div>`
+        : bfIds.map((id) => renderPlannedDishItem(id, day.key, 'breakfast')).join('');
 
     const dishesHtml =
-      ids.length === 0
-        ? `<div class="day-empty">尚未安排晚餐</div>`
-        : ids
-            .map((id) => {
-              const r = getRecipeById(id);
-              if (!r) return '';
-              return `
-                <div class="planned-dish">
-                  <div class="planned-dish-info" data-open-detail="${r.id}">
-                    <span class="planned-dish-emoji">${r.emoji}</span>
-                    <div style="min-width:0">
-                      <div class="planned-dish-name">${escapeHtml(r.name)}</div>
-                      <div class="planned-dish-sub">${getMealPrefix(r)}${escapeHtml(r.cuisine)} · ${r.time} 分</div>
-                    </div>
-                  </div>
-                  <div class="planned-dish-btns">
-                    <button class="icon-btn cooked" data-mark-cooked="${r.id}" title="標記已煮（記入紀錄）">✓</button>
-                    <button class="icon-btn" data-remove-day="${day.key}" data-remove-id="${r.id}" title="移除">✕</button>
-                  </div>
-                </div>
-              `;
-            })
-            .join('');
+      mainIds.length === 0
+        ? `<div class="day-empty">尚未安排正餐</div>`
+        : mainIds.map((id) => renderPlannedDishItem(id, day.key, 'main')).join('');
 
     return `
       <div class="day-card ${day.key === todayKey ? 'is-today' : ''}">
@@ -605,9 +1089,27 @@ function renderWeekly() {
             <span class="day-badge">${day.label}</span>
             ${day.key === todayKey ? '<span class="today-pill">今天</span>' : ''}
           </div>
-          <span class="muted sm-text">${ids.length} 道菜</span>
+          <span class="muted sm-text">${bfIds.length} 早餐 · ${mainIds.length} 正餐</span>
         </div>
-        <div class="day-dishes">${dishesHtml}</div>
+
+        <div class="day-zone breakfast-zone">
+          <div class="day-zone-head">
+            <span>☀️ 早餐</span>
+            <div class="day-zone-mini-actions">
+              <button class="mini-pill-btn" data-pick-breakfast-day="${day.key}">+ 選早餐</button>
+              <button class="mini-pill-btn" data-random-breakfast-day="${day.key}">🎲 隨機</button>
+            </div>
+          </div>
+          ${bfHtml}
+        </div>
+
+        <div class="day-zone">
+          <div class="day-zone-head">
+            <span>🌙 正餐（菜色＋煲湯）</span>
+          </div>
+          <div class="day-dishes">${dishesHtml}</div>
+        </div>
+
         <div class="day-footer">
           <button class="secondary-btn sm" data-pick-for-day="${day.key}">+ 選菜</button>
           <button class="ghost-btn sm" data-random-for-day="${day.key}">🎲 隨機主菜</button>
@@ -617,47 +1119,59 @@ function renderWeekly() {
     `;
   }).join('');
 
+  const preset = getServingPreset(state.mealSettings.servings);
   const shopItems = computeShoppingItems();
+  document.getElementById('weeklyServingsStat').textContent =
+    `${preset.short}（${preset.scale}x 份量）`;
   document.getElementById('weeklyDaysFilled').textContent = `${daysFilled} / 7 天`;
-  document.getElementById('weeklyDishesTotal').textContent = `${totalDishes} 道`;
+  document.getElementById('weeklyDishesTotal').textContent =
+    `${totalBreakfasts} 早餐 · ${totalDishes} 道`;
   document.getElementById('weeklyIngredientsTotal').textContent = `${shopItems.length} 項食材`;
 }
 
 // ==========================================
-// TAB 3: AUTO-AGGREGATED SHOPPING LIST
+// TAB 3: AUTO-AGGREGATED SHOPPING LIST (SCALED BY SERVINGS)
 // ==========================================
 function computeShoppingItems() {
   const map = new Map();
+  const scale = getServingPreset(state.mealSettings.servings).scale;
+
+  const collect = (dayLabel, slotLabel, recipeId) => {
+    const recipe = getRecipeById(recipeId);
+    if (!recipe) return;
+    recipe.ingredients.forEach((ing) => {
+      const cleanName = ing.name.trim();
+      const cleanUnit = (ing.unit || '').trim();
+      const key = `${cleanName}__${cleanUnit}`;
+      const scaledAmt = scaleAmount(ing.amount, cleanUnit, scale);
+      const srcLabel = `${dayLabel}${slotLabel} ${recipe.name}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          name: cleanName,
+          amount: scaledAmt,
+          unit: cleanUnit,
+          category: ing.category || 'produce',
+          sources: [srcLabel],
+          isExtra: false,
+        });
+      } else {
+        const item = map.get(key);
+        item.amount += scaledAmt;
+        if (!item.sources.includes(srcLabel)) {
+          item.sources.push(srcLabel);
+        }
+      }
+    });
+  };
 
   WEEKDAYS.forEach((day) => {
-    const ids = state.weeklyPlan[day.key] || [];
-    ids.forEach((id) => {
-      const recipe = getRecipeById(id);
-      if (!recipe) return;
-      recipe.ingredients.forEach((ing) => {
-        const cleanName = ing.name.trim();
-        const cleanUnit = (ing.unit || '').trim();
-        const key = `${cleanName}__${cleanUnit}`;
-        if (!map.has(key)) {
-          map.set(key, {
-            key,
-            name: cleanName,
-            amount: Number(ing.amount) || 0,
-            unit: cleanUnit,
-            category: ing.category || 'produce',
-            sources: [`${day.label} ${recipe.name}`],
-            isExtra: false,
-          });
-        } else {
-          const item = map.get(key);
-          item.amount += Number(ing.amount) || 0;
-          const srcLabel = `${day.label} ${recipe.name}`;
-          if (!item.sources.includes(srcLabel)) {
-            item.sources.push(srcLabel);
-          }
-        }
-      });
-    });
+    (state.weeklyBreakfast[day.key] || []).forEach((id) =>
+      collect(day.label, '早餐', id)
+    );
+    (state.weeklyPlan[day.key] || []).forEach((id) =>
+      collect(day.label, '正餐', id)
+    );
   });
 
   const list = Array.from(map.values());
@@ -693,6 +1207,11 @@ function renderShopping() {
       ? 0
       : Math.round((checkedCount / visibleItems.length) * 100);
 
+  const preset = getServingPreset(state.mealSettings.servings);
+  const badge = document.getElementById('shoppingServingsBadge');
+  if (badge) {
+    badge.textContent = `${preset.short}份量（${preset.scale}x）`;
+  }
   document.getElementById('shoppingProgressText').textContent =
     `${checkedCount} / ${visibleItems.length} 項`;
   document.getElementById('shoppingProgressFill').style.width = `${pct}%`;
@@ -783,7 +1302,8 @@ function copyShoppingListToClipboard() {
     return;
   }
 
-  const lines = ['🛒 本週晚餐採買清單', ''];
+  const preset = getServingPreset(state.mealSettings.servings);
+  const lines = [`🛒 本週採買清單（${preset.label}份量）`, ''];
   const groupMeta = {
     ...INGREDIENT_CATEGORIES,
     extra: { label: '額外採買', icon: '🛍️', order: 5 },
@@ -859,7 +1379,11 @@ function logCookedDinner(recipeId, alsoAssignToday = false) {
 
   if (alsoAssignToday) {
     const todayKey = getTodayWeekdayKey();
-    if (!state.weeklyPlan[todayKey].includes(recipeId)) {
+    if (getMealType(recipe) === 'breakfast') {
+      if (!state.weeklyBreakfast[todayKey].includes(recipeId)) {
+        state.weeklyBreakfast[todayKey].push(recipeId);
+      }
+    } else if (!state.weeklyPlan[todayKey].includes(recipeId)) {
       state.weeklyPlan[todayKey].push(recipeId);
     }
   }
@@ -1060,6 +1584,7 @@ function openRecipeDetail(recipeId) {
   const fav = isFavorite(r.id);
   const lastDays = getLastCookedDaysAgo(r.id);
 
+  const preset = getServingPreset(state.mealSettings.servings);
   const body = document.getElementById('recipeDetailBody');
   body.innerHTML = `
     <div class="result-top">
@@ -1078,14 +1603,14 @@ function openRecipeDetail(recipeId) {
     <p class="result-summary">${escapeHtml(r.summary || '')}</p>
 
     <div class="detail-section">
-      <h4>🥬 所需食材</h4>
+      <h4>🥬 所需食材（依 ${preset.label}換算）</h4>
       <div class="detail-ing-grid">
         ${r.ingredients
           .map(
             (i) => `
           <div class="detail-ing-row">
             <span>${escapeHtml(i.name)}</span>
-            <strong>${formatNumber(i.amount)} ${escapeHtml(i.unit)}</strong>
+            <strong>${formatNumber(scaleAmount(i.amount, i.unit, preset.scale))} ${escapeHtml(i.unit)}</strong>
           </div>
         `
           )
@@ -1122,20 +1647,30 @@ function openRecipeDetail(recipeId) {
   openModal('recipeDetailModal');
 }
 
-function openPickDayModal(recipeId) {
-  const r = getRecipeById(recipeId);
-  if (!r) return;
+function openPickDayModal(recipeId, mode = 'single') {
+  ui.pickDayMode = mode;
   ui.pickDayRecipeId = recipeId;
-  document.getElementById('pickDayRecipeLabel').textContent =
-    `正在安排：${r.emoji} ${r.name}`;
+
+  if (mode === 'combo') {
+    const s = state.mealSettings;
+    document.getElementById('pickDayRecipeLabel').textContent =
+      `整組加入：${s.includeBreakfast ? '1 早餐 ＋ ' : ''}${ui.currentCombo.dishes.length} 菜 ${ui.currentCombo.soups.length} 湯`;
+  } else {
+    const r = getRecipeById(recipeId);
+    if (!r) return;
+    const isBf = getMealType(r) === 'breakfast';
+    document.getElementById('pickDayRecipeLabel').textContent =
+      `正在安排${isBf ? '（將放入該日早餐區）' : ''}：${r.emoji} ${r.name}`;
+  }
 
   const todayKey = getTodayWeekdayKey();
   document.getElementById('pickDayGrid').innerHTML = WEEKDAYS.map((d) => {
-    const count = (state.weeklyPlan[d.key] || []).length;
+    const bfCount = (state.weeklyBreakfast[d.key] || []).length;
+    const mainCount = (state.weeklyPlan[d.key] || []).length;
     return `
       <button class="pick-day-btn" data-confirm-day="${d.key}">
         <span>${d.label}${d.key === todayKey ? '（今天）' : ''}</span>
-        <span class="muted sm-text">${count} 道</span>
+        <span class="muted sm-text">${bfCount}早·${mainCount}正</span>
       </button>
     `;
   }).join('');
@@ -1143,10 +1678,12 @@ function openPickDayModal(recipeId) {
   openModal('pickDayModal');
 }
 
-function openPickRecipeModal(dayKey) {
+function openPickRecipeModal(dayKey, slot = 'main') {
   ui.pickRecipeTargetDay = dayKey;
+  ui.pickRecipeSlot = slot;
   const label = WEEKDAYS.find((d) => d.key === dayKey)?.label || '';
-  document.getElementById('pickRecipeTitle').textContent = `為${label}選擇晚餐`;
+  document.getElementById('pickRecipeTitle').textContent =
+    slot === 'breakfast' ? `為${label}選擇「☀️ 早餐」` : `為${label}選擇正餐菜色或煲湯`;
   document.getElementById('pickRecipeSearch').value = '';
   renderPickRecipeList('');
   openModal('pickRecipeModal');
@@ -1154,7 +1691,12 @@ function openPickRecipeModal(dayKey) {
 
 function renderPickRecipeList(query) {
   const q = query.trim().toLowerCase();
-  const list = getAllRecipes().filter((r) => {
+  const isBfSlot = ui.pickRecipeSlot === 'breakfast';
+  const baseList = isBfSlot
+    ? getAllRecipes().filter((r) => getMealType(r) === 'breakfast')
+    : getAllRecipes().filter((r) => getMealType(r) !== 'breakfast');
+
+  const list = baseList.filter((r) => {
     if (!q) return true;
     const mt = getMealType(r);
     const mealHint =
@@ -1175,7 +1717,9 @@ function renderPickRecipeList(query) {
     );
   });
 
-  const existing = state.weeklyPlan[ui.pickRecipeTargetDay] || [];
+  const existing = isBfSlot
+    ? state.weeklyBreakfast[ui.pickRecipeTargetDay] || []
+    : state.weeklyPlan[ui.pickRecipeTargetDay] || [];
 
   document.getElementById('pickRecipeList').innerHTML = list
     .map((r) => {
@@ -1339,6 +1883,9 @@ function deleteCustomRecipe(id) {
     state.weeklyPlan[d.key] = (state.weeklyPlan[d.key] || []).filter(
       (rid) => rid !== id
     );
+    state.weeklyBreakfast[d.key] = (state.weeklyBreakfast[d.key] || []).filter(
+      (rid) => rid !== id
+    );
   });
   state.history = state.history.filter((h) => h.recipeId !== id);
 
@@ -1358,15 +1905,25 @@ function populateCuisineControls() {
   const wheelCuisines = document.getElementById('wheelCuisineChips');
   const libCuisines = document.getElementById('libraryCuisineChips');
   const rfCuisine = document.getElementById('rfCuisine');
+  const comboCuisines = document.getElementById('comboCuisineChips');
+  const afCuisines = document.getElementById('afCuisineChips');
 
   const chipsHtml = [
     '<button class="chip active" data-value="all">全部口味</button>',
     ...CUISINES.map((c) => `<button class="chip" data-value="${c}">${c}</button>`),
   ].join('');
 
+  const multiCuisineChipsHtml = [
+    '<button type="button" class="chip active" data-value="all">全部混搭</button>',
+    ...CUISINES.map((c) => `<button type="button" class="chip" data-value="${c}">${c}</button>`),
+    '<button type="button" class="chip" data-value="banquet">🏮 辦桌大菜</button>',
+  ].join('');
+
   wheelCuisines.innerHTML = chipsHtml;
   libCuisines.innerHTML = chipsHtml;
   rfCuisine.innerHTML = CUISINES.map((c) => `<option value="${c}">${c}</option>`).join('');
+  if (comboCuisines) comboCuisines.innerHTML = multiCuisineChipsHtml;
+  if (afCuisines) afCuisines.innerHTML = multiCuisineChipsHtml;
 }
 
 function bindEvents() {
@@ -1389,6 +1946,7 @@ function bindEvents() {
     state = createInitialState();
     saveState();
     updateNavBadges();
+    generateMealCombo(false);
     refreshWheelPool(true);
     renderWeekly();
     renderShopping();
@@ -1396,6 +1954,201 @@ function bindEvents() {
     renderHistory();
     document.getElementById('wheelResultCard').classList.add('hidden');
     showToast('已重設為初始示範資料');
+  });
+
+  // Home mode switch (Combo Planner vs Single Wheel)
+  document.querySelectorAll('.home-mode-switch .seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      haptic(6);
+      ui.homeMode = btn.dataset.homemode;
+      document.querySelectorAll('.home-mode-switch .seg-btn').forEach((b) =>
+        b.classList.toggle('active', b === btn)
+      );
+      document.querySelectorAll('.homemode-panel').forEach((p) =>
+        p.classList.toggle('active', p.id === `homemode-${ui.homeMode}`)
+      );
+      if (ui.homeMode === 'wheel') drawWheel();
+    });
+  });
+
+  // Helper to apply servings preset (updates recommended dishCount/soupCount)
+  function applyServingsChoice(servingsNum) {
+    const preset = getServingPreset(servingsNum);
+    state.mealSettings.servings = servingsNum;
+    state.mealSettings.dishCount = preset.dishes;
+    state.mealSettings.soupCount = preset.soups;
+    state.mealSettings.includeSide = preset.includeSide;
+    saveState();
+    renderWeekly();
+    renderShopping();
+  }
+
+  function toggleMultiCuisine(val) {
+    if (val === 'all') {
+      state.mealSettings.cuisines = [];
+    } else {
+      const idx = state.mealSettings.cuisines.indexOf(val);
+      if (idx >= 0) state.mealSettings.cuisines.splice(idx, 1);
+      else state.mealSettings.cuisines.push(val);
+    }
+    saveState();
+  }
+
+  // Combo Composer controls
+  document.getElementById('comboServingsChips').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    haptic(8);
+    applyServingsChoice(Number(chip.dataset.servings));
+    generateMealCombo(false);
+  });
+
+  document.getElementById('comboDishCountChips').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    haptic(6);
+    state.mealSettings.dishCount = Number(chip.dataset.dishes);
+    saveState();
+    generateMealCombo(false);
+  });
+
+  document.getElementById('comboSoupCountChips').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    haptic(6);
+    state.mealSettings.soupCount = Number(chip.dataset.soups);
+    saveState();
+    generateMealCombo(false);
+  });
+
+  document.getElementById('comboCuisineChips').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    haptic(6);
+    toggleMultiCuisine(chip.dataset.value);
+    generateMealCombo(false);
+  });
+
+  document.getElementById('comboIncludeSideToggle').addEventListener('change', (e) => {
+    state.mealSettings.includeSide = e.target.checked;
+    saveState();
+    generateMealCombo(false);
+  });
+
+  document.getElementById('comboIncludeBreakfastToggle').addEventListener('change', (e) => {
+    state.mealSettings.includeBreakfast = e.target.checked;
+    saveState();
+    generateMealCombo(false);
+  });
+
+  document.getElementById('comboBreakfastCuisineChips').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    haptic(6);
+    state.mealSettings.breakfastCuisine = chip.dataset.value;
+    saveState();
+    generateMealCombo(false);
+  });
+
+  document.getElementById('comboAvoidRecentToggle').addEventListener('change', (e) => {
+    state.mealSettings.avoidRecent = e.target.checked;
+    saveState();
+    generateMealCombo(false);
+  });
+
+  document.getElementById('generateComboBtn').addEventListener('click', () => {
+    haptic(12);
+    generateMealCombo(true);
+  });
+
+  document.getElementById('comboResultArea').addEventListener('click', (e) => {
+    const swap = e.target.closest('[data-swap-kind]');
+    if (swap) {
+      return swapComboSlot(swap.dataset.swapKind, Number(swap.dataset.swapIdx));
+    }
+    const detail = e.target.closest('[data-open-detail]');
+    if (detail) return openRecipeDetail(detail.dataset.openDetail);
+  });
+
+  document.getElementById('comboAssignDayBtn').addEventListener('click', () => {
+    haptic(8);
+    openPickDayModal(null, 'combo');
+  });
+
+  document.getElementById('comboCookTodayBtn').addEventListener('click', () => {
+    haptic(14);
+    assignComboToDay(getTodayWeekdayKey(), true);
+  });
+
+  // Auto-Fill Week Modal controls
+  document.getElementById('afServingsChips').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    haptic(8);
+    applyServingsChoice(Number(chip.dataset.servings));
+    syncAutoFillModalUI();
+  });
+
+  document.getElementById('afDishCountChips').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    haptic(6);
+    state.mealSettings.dishCount = Number(chip.dataset.dishes);
+    saveState();
+    syncAutoFillModalUI();
+  });
+
+  document.getElementById('afSoupCountChips').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    haptic(6);
+    state.mealSettings.soupCount = Number(chip.dataset.soups);
+    saveState();
+    syncAutoFillModalUI();
+  });
+
+  document.getElementById('afCuisineChips').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    haptic(6);
+    toggleMultiCuisine(chip.dataset.value);
+    syncAutoFillModalUI();
+  });
+
+  document.getElementById('afIncludeSideToggle').addEventListener('change', (e) => {
+    state.mealSettings.includeSide = e.target.checked;
+    saveState();
+    syncAutoFillModalUI();
+  });
+
+  document.getElementById('afIncludeBreakfastToggle').addEventListener('change', (e) => {
+    state.mealSettings.includeBreakfast = e.target.checked;
+    saveState();
+    syncAutoFillModalUI();
+  });
+
+  document.getElementById('afBreakfastCuisineChips').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    haptic(6);
+    state.mealSettings.breakfastCuisine = chip.dataset.value;
+    saveState();
+    syncAutoFillModalUI();
+  });
+
+  document.getElementById('afAvoidRecentToggle').addEventListener('change', (e) => {
+    state.mealSettings.avoidRecent = e.target.checked;
+    saveState();
+  });
+
+  document.getElementById('afOverwriteToggle').addEventListener('change', (e) => {
+    state.mealSettings.overwriteWeek = e.target.checked;
+    saveState();
+  });
+
+  document.getElementById('confirmAutoFillWeekBtn').addEventListener('click', () => {
+    haptic(14);
+    autoFillWeek();
   });
 
   // Wheel filters
@@ -1470,13 +2223,17 @@ function bindEvents() {
   document.getElementById('resSpinAgainBtn').addEventListener('click', spinWheel);
 
   // Weekly actions
-  document.getElementById('autoFillWeekBtn').addEventListener('click', autoFillWeek);
+  document.getElementById('autoFillWeekBtn').addEventListener('click', openAutoFillWeekModal);
   document.getElementById('clearWeekBtn').addEventListener('click', () => {
-    if (!confirm('確定要清空本週所有已排好的晚餐嗎？')) return;
-    WEEKDAYS.forEach((d) => (state.weeklyPlan[d.key] = []));
+    if (!confirm('確定要清空本週所有已排好的早餐與正餐嗎？')) return;
+    WEEKDAYS.forEach((d) => {
+      state.weeklyPlan[d.key] = [];
+      state.weeklyBreakfast[d.key] = [];
+    });
     saveState();
     updateNavBadges();
     renderWeekly();
+    renderShopping();
     showToast('已清空本週菜單');
   });
   document.getElementById('goShoppingFromWeeklyBtn').addEventListener('click', () => {
@@ -1494,18 +2251,32 @@ function bindEvents() {
     if (removeBtn) {
       return removeRecipeFromDay(
         removeBtn.dataset.removeDay,
-        removeBtn.dataset.removeId
+        removeBtn.dataset.removeId,
+        removeBtn.dataset.removeSlot || 'main'
       );
     }
 
+    const pickBfDay = e.target.closest('[data-pick-breakfast-day]');
+    if (pickBfDay) return openPickRecipeModal(pickBfDay.dataset.pickBreakfastDay, 'breakfast');
+
+    const randomBfDay = e.target.closest('[data-random-breakfast-day]');
+    if (randomBfDay) {
+      haptic(8);
+      const dayKey = randomBfDay.dataset.randomBreakfastDay;
+      const pick = pickSmartBreakfastForDay(dayKey);
+      if (pick) addRecipeToDay(dayKey, pick.id, 'breakfast');
+      else showToast('沒有更多可排的早餐囉');
+      return;
+    }
+
     const pickForDay = e.target.closest('[data-pick-for-day]');
-    if (pickForDay) return openPickRecipeModal(pickForDay.dataset.pickForDay);
+    if (pickForDay) return openPickRecipeModal(pickForDay.dataset.pickForDay, 'main');
 
     const randomDay = e.target.closest('[data-random-for-day]');
     if (randomDay) {
       const dayKey = randomDay.dataset.randomForDay;
       const pick = pickSmartRecipeForDay(dayKey);
-      if (pick) addRecipeToDay(dayKey, pick.id);
+      if (pick) addRecipeToDay(dayKey, pick.id, 'main');
       else showToast('沒有更多可排的主菜囉');
       return;
     }
@@ -1515,7 +2286,7 @@ function bindEvents() {
       haptic(8);
       const dayKey = soupDay.dataset.soupForDay;
       const pick = pickSmartSoupForDay(dayKey);
-      if (pick) addRecipeToDay(dayKey, pick.id);
+      if (pick) addRecipeToDay(dayKey, pick.id, 'main');
       else showToast('沒有更多可配的煲湯囉');
     }
   });
@@ -1721,7 +2492,13 @@ function bindEvents() {
   // Pick day modal delegation
   document.getElementById('pickDayGrid').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-confirm-day]');
-    if (!btn || !ui.pickDayRecipeId) return;
+    if (!btn) return;
+    if (ui.pickDayMode === 'combo') {
+      assignComboToDay(btn.dataset.confirmDay, false);
+      closeModal('pickDayModal');
+      return;
+    }
+    if (!ui.pickDayRecipeId) return;
     addRecipeToDay(btn.dataset.confirmDay, ui.pickDayRecipeId);
     closeModal('pickDayModal');
   });
@@ -1733,7 +2510,7 @@ function bindEvents() {
   document.getElementById('pickRecipeList').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-select-recipe]');
     if (!btn || !ui.pickRecipeTargetDay) return;
-    addRecipeToDay(ui.pickRecipeTargetDay, btn.dataset.selectRecipe);
+    addRecipeToDay(ui.pickRecipeTargetDay, btn.dataset.selectRecipe, ui.pickRecipeSlot);
     closeModal('pickRecipeModal');
   });
 }
@@ -1979,6 +2756,7 @@ function init() {
   bindEvents();
   initPWA();
   updateNavBadges();
+  generateMealCombo(false);
   refreshWheelPool(true);
   renderWeekly();
   renderShopping();

@@ -176,6 +176,7 @@ body.phone-preview .mobile-bottom-nav {
 }
 
 body.phone-preview .wheel-layout,
+body.phone-preview .combo-layout,
 body.phone-preview .weekly-grid,
 body.phone-preview .recipe-grid,
 body.phone-preview .stats-grid {
@@ -595,6 +596,222 @@ body.phone-preview .sheet-handle {
 .tag.banquet {
   background: #fde8e2;
   color: #b53421;
+}
+
+/* Home Mode Switcher & Servings Combo Planner */
+.home-mode-switch {
+  margin-bottom: 18px;
+}
+
+.homemode-panel {
+  display: none;
+}
+
+.homemode-panel.active {
+  display: block;
+  animation: fadeUp 0.22s ease;
+}
+
+.combo-layout {
+  display: grid;
+  grid-template-columns: 370px 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.combo-counters {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.counter-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.counter-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.chip-row.compact {
+  gap: 6px;
+}
+
+.chip-row.compact .chip {
+  padding: 5px 11px;
+  font-size: 0.82rem;
+}
+
+.sub-filter-box {
+  background: #fff9eb;
+  border: 1px solid #f0dca8;
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.combo-stage-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  background: linear-gradient(180deg, #ffffff 0%, #fffaf4 100%);
+}
+
+.combo-stage-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.combo-result-area {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.combo-group {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.combo-group.breakfast-group {
+  background: #fffbf0;
+  border-color: #f0dca8;
+}
+
+.combo-group.soup-group {
+  background: #f3faf8;
+  border-color: #c8e5df;
+}
+
+.combo-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.combo-dish-row {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.combo-dish-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.combo-dish-emoji {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  font-size: 1.45rem;
+  flex-shrink: 0;
+}
+
+.combo-dish-name {
+  font-weight: 700;
+  font-size: 0.96rem;
+}
+
+.combo-stage-footer {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+}
+
+.combo-stage-footer .primary-btn {
+  flex: 1;
+}
+
+/* Weekly Day Breakfast & Dinner Zones */
+.day-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.day-zone.breakfast-zone {
+  background: #fffbf0;
+  border: 1px solid #f0dca8;
+  border-radius: 12px;
+  padding: 10px;
+}
+
+.day-zone-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.day-zone.breakfast-zone .day-zone-head {
+  color: #8f5c08;
+}
+
+.day-zone-mini-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.mini-pill-btn {
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.mini-pill-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.day-breakfast-empty {
+  font-size: 0.8rem;
+  color: #a68246;
+  padding: 4px 2px;
+}
+
+.autofill-form {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 /* Wheel Tab */
@@ -1821,6 +2038,7 @@ body.phone-preview .sheet-handle {
     padding: 16px;
   }
   .wheel-layout,
+  .combo-layout,
   .stats-grid,
   .form-row-3 {
     grid-template-columns: 1fr;

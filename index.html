@@ -79,16 +79,134 @@
 
     <!-- Main Content Views -->
     <main class="app-main">
-      <!-- TAB 1: WHEEL -->
+      <!-- TAB 1: MEAL COMPOSER & WHEEL -->
       <section id="tab-wheel" class="tab-panel active" aria-label="今晚抽一抽">
         <div class="section-intro">
           <div>
-            <h2>懶人料理轉盤</h2>
-            <p class="muted">選好早餐或午晚餐、時間與口味，交給轉盤幫你決定，系統會自動避開最近吃過的菜色。</p>
+            <h2>今天煮什麼？</h2>
+            <p class="muted">可依家庭人數快速配出一桌「幾菜幾湯＋早餐」，也能用懶人轉盤單抽一道靈感。</p>
           </div>
           <div class="today-chip" id="todayBannerChip"></div>
         </div>
 
+        <!-- Mode Switcher: Combo Planner vs Single Wheel -->
+        <div class="segmented-control home-mode-switch" role="tablist">
+          <button class="seg-btn active" data-homemode="combo" role="tab">🍽️ 依人數配菜</button>
+          <button class="seg-btn" data-homemode="wheel" role="tab">🎡 單道轉盤</button>
+        </div>
+
+        <!-- MODE A: SERVINGS COMBO PLANNER -->
+        <div id="homemode-combo" class="homemode-panel active">
+          <div class="combo-layout">
+            <div class="card filter-card">
+              <div class="card-header-row">
+                <h3>配菜設定</h3>
+                <span class="match-count" id="comboSummaryBadge">2 人 · 2 菜 1 湯</span>
+              </div>
+
+              <div class="filter-group">
+                <label class="filter-label">👥 用餐人數（自動推薦幾菜幾湯與份量）</label>
+                <div class="chip-row" id="comboServingsChips">
+                  <button class="chip" data-servings="1">👤 1 人獨享</button>
+                  <button class="chip active" data-servings="2">👫 夫妻 2 人</button>
+                  <button class="chip" data-servings="3">👨‍👩‍👦 3 人</button>
+                  <button class="chip" data-servings="4">👨‍👩‍👧‍👦 4 人</button>
+                  <button class="chip" data-servings="6">🏮 6 人聚餐</button>
+                </div>
+              </div>
+
+              <div class="filter-group">
+                <label class="filter-label">🍽️ 正餐幾菜幾湯</label>
+                <div class="combo-counters">
+                  <div class="counter-box">
+                    <span class="counter-label">菜色數</span>
+                    <div class="chip-row compact" id="comboDishCountChips">
+                      <button class="chip" data-dishes="1">1 菜</button>
+                      <button class="chip active" data-dishes="2">2 菜</button>
+                      <button class="chip" data-dishes="3">3 菜</button>
+                      <button class="chip" data-dishes="4">4 菜</button>
+                      <button class="chip" data-dishes="5">5 菜</button>
+                    </div>
+                  </div>
+                  <div class="counter-box">
+                    <span class="counter-label">湯品數</span>
+                    <div class="chip-row compact" id="comboSoupCountChips">
+                      <button class="chip" data-soups="0">0 湯</button>
+                      <button class="chip active" data-soups="1">1 湯</button>
+                      <button class="chip" data-soups="2">2 湯</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="filter-group">
+                <label class="filter-label">🍜 搭配菜系（可多選，不選代表全部混搭）</label>
+                <div class="chip-row" id="comboCuisineChips"></div>
+              </div>
+
+              <div class="toggle-stack">
+                <label class="toggle-row">
+                  <div>
+                    <span class="toggle-title">其中搭配 1 道「🥗 開胃小菜」</span>
+                    <span class="toggle-desc">菜色 ≥ 2 道時，自動配一道涼拌小菜更解膩</span>
+                  </div>
+                  <input type="checkbox" id="comboIncludeSideToggle" />
+                  <span class="switch"></span>
+                </label>
+
+                <label class="toggle-row">
+                  <div>
+                    <span class="toggle-title">同時配「☀️ 獨立早餐」</span>
+                    <span class="toggle-desc">獨立挑出一道元氣早餐，可單獨更換</span>
+                  </div>
+                  <input type="checkbox" id="comboIncludeBreakfastToggle" checked />
+                  <span class="switch"></span>
+                </label>
+
+                <div id="comboBreakfastCuisineWrap" class="sub-filter-box">
+                  <label class="filter-label">☀️ 早餐菜系偏好</label>
+                  <div class="chip-row compact" id="comboBreakfastCuisineChips">
+                    <button class="chip active" data-value="all">全部早餐</button>
+                    <button class="chip" data-value="台式家常">台式</button>
+                    <button class="chip" data-value="韓式下飯">韓式</button>
+                    <button class="chip" data-value="日式清爽">日式</button>
+                    <button class="chip" data-value="西式義麵">西式</button>
+                  </div>
+                </div>
+
+                <label class="toggle-row">
+                  <div>
+                    <span class="toggle-title">避開近期吃過的菜</span>
+                    <span class="toggle-desc">自動排除近 <strong id="comboAvoidDaysLabel">7</strong> 天內煮過的料理</span>
+                  </div>
+                  <input type="checkbox" id="comboAvoidRecentToggle" checked />
+                  <span class="switch"></span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Combo Result Stage -->
+            <div class="card combo-stage-card">
+              <div class="combo-stage-head">
+                <div>
+                  <h3 id="comboStageTitle">為夫妻 2 人配好的一桌菜</h3>
+                  <p class="muted sm-text" id="comboStageSub">不喜歡其中某一道？點擊該菜右側「🔄 換一道」即可單獨替換。</p>
+                </div>
+                <button id="generateComboBtn" class="primary-btn">✨ 重新配一桌</button>
+              </div>
+
+              <div id="comboResultArea" class="combo-result-area"></div>
+
+              <div class="combo-stage-footer">
+                <button id="comboAssignDayBtn" class="primary-btn lg">📅 整組加入一週菜單</button>
+                <button id="comboCookTodayBtn" class="secondary-btn">✓ 決定今天煮這組</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- MODE B: SINGLE SPINNING WHEEL -->
+        <div id="homemode-wheel" class="homemode-panel">
         <div class="wheel-layout">
           <!-- Filters Card -->
           <div class="card filter-card">
@@ -201,14 +319,15 @@
             </div>
           </div>
         </div>
+        </div>
       </section>
 
       <!-- TAB 2: WEEKLY PLANNER -->
       <section id="tab-weekly" class="tab-panel" aria-label="一週菜單規劃">
         <div class="section-intro">
           <div>
-            <h2>一週晚餐菜單</h2>
-            <p class="muted">先排好這週想吃的菜，採買清單會自動幫你合併相同食材與份量。</p>
+            <h2>一週菜單規劃（早餐＋正餐）</h2>
+            <p class="muted">依人數設定幾菜幾湯與獨立早餐，一鍵自動排滿整週不重複，採買清單同步依人數換算。</p>
           </div>
           <div class="intro-actions">
             <button id="autoFillWeekBtn" class="primary-btn">✨ 一鍵自動排滿一週</button>
@@ -218,12 +337,16 @@
 
         <div class="weekly-summary-bar card">
           <div class="summary-stat">
+            <span class="stat-label">目前設定人數</span>
+            <strong id="weeklyServingsStat">👫 2 人（1x 份量）</strong>
+          </div>
+          <div class="summary-stat">
             <span class="stat-label">本週已排</span>
             <strong id="weeklyDaysFilled">0 / 7 天</strong>
           </div>
           <div class="summary-stat">
-            <span class="stat-label">總菜色數</span>
-            <strong id="weeklyDishesTotal">0 道</strong>
+            <span class="stat-label">早餐 / 正餐總計</span>
+            <strong id="weeklyDishesTotal">0 早餐 · 0 道</strong>
           </div>
           <div class="summary-stat">
             <span class="stat-label">預估需採買</span>
@@ -253,7 +376,7 @@
         <div class="card shopping-toolbar">
           <div class="progress-wrap">
             <div class="progress-text">
-              <span>採買進度</span>
+              <span>採買進度 <span class="tag cuisine" id="shoppingServingsBadge">👥 2 人份量</span></span>
               <strong id="shoppingProgressText">0 / 0 項</strong>
             </div>
             <div class="progress-track">
@@ -372,7 +495,7 @@
       </section>
 
       <footer class="app-footer">
-        <span id="appVersionText">今晚煮什麼？ v1.8 · 150 道內建食譜</span>
+        <span id="appVersionText">今晚煮什麼？ v2.0 · 150 道內建食譜</span>
         <span aria-hidden="true">·</span>
         <button id="checkUpdateBtn" class="footer-link-btn" type="button">🔄 檢查更新</button>
       </footer>
@@ -513,6 +636,112 @@
           <button type="submit" class="primary-btn">儲存到我的菜譜庫</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- MODAL / BOTTOM SHEET: Auto-Fill Week Settings -->
+  <div id="autoFillWeekModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <button class="modal-close" data-close-modal="autoFillWeekModal" aria-label="關閉">✕</button>
+      <h3>✨ 一鍵自動排滿一週設定</h3>
+      <p class="muted sm-text">依人數、每日幾菜幾湯、菜系與早餐需求，自動幫你排好週一到週日不重複菜單！</p>
+
+      <div class="autofill-form">
+        <div class="filter-group">
+          <label class="filter-label">👥 用餐人數（同步套用到採買份量）</label>
+          <div class="chip-row" id="afServingsChips">
+            <button type="button" class="chip" data-servings="1">1 人</button>
+            <button type="button" class="chip active" data-servings="2">夫妻 2 人</button>
+            <button type="button" class="chip" data-servings="3">3 人</button>
+            <button type="button" class="chip" data-servings="4">4 人</button>
+            <button type="button" class="chip" data-servings="6">6 人聚餐</button>
+          </div>
+        </div>
+
+        <div class="filter-group">
+          <label class="filter-label">🍽️ 每天正餐幾菜幾湯</label>
+          <div class="combo-counters">
+            <div class="counter-box">
+              <span class="counter-label">每日菜色</span>
+              <div class="chip-row compact" id="afDishCountChips">
+                <button type="button" class="chip" data-dishes="1">1 菜</button>
+                <button type="button" class="chip active" data-dishes="2">2 菜</button>
+                <button type="button" class="chip" data-dishes="3">3 菜</button>
+                <button type="button" class="chip" data-dishes="4">4 菜</button>
+                <button type="button" class="chip" data-dishes="5">5 菜</button>
+              </div>
+            </div>
+            <div class="counter-box">
+              <span class="counter-label">每日湯品</span>
+              <div class="chip-row compact" id="afSoupCountChips">
+                <button type="button" class="chip" data-soups="0">0 湯</button>
+                <button type="button" class="chip active" data-soups="1">1 湯</button>
+                <button type="button" class="chip" data-soups="2">2 湯</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="filter-group">
+          <label class="filter-label">🍜 正餐菜系（可多選，不選為全部混搭）</label>
+          <div class="chip-row" id="afCuisineChips"></div>
+        </div>
+
+        <div class="toggle-stack">
+          <label class="toggle-row">
+            <div>
+              <span class="toggle-title">每天搭配 1 道「🥗 開胃小菜」</span>
+              <span class="toggle-desc">當每日菜色 ≥ 2 道時，保留 1 道為清爽涼拌小菜</span>
+            </div>
+            <input type="checkbox" id="afIncludeSideToggle" />
+            <span class="switch"></span>
+          </label>
+
+          <label class="toggle-row">
+            <div>
+              <span class="toggle-title">同時自動排好「☀️ 一週早餐」</span>
+              <span class="toggle-desc">週一到週日每天各排 1 道不重複元氣早餐</span>
+            </div>
+            <input type="checkbox" id="afIncludeBreakfastToggle" checked />
+            <span class="switch"></span>
+          </label>
+
+          <div id="afBreakfastCuisineWrap" class="sub-filter-box">
+            <label class="filter-label">☀️ 早餐偏好菜系</label>
+            <div class="chip-row compact" id="afBreakfastCuisineChips">
+              <button type="button" class="chip active" data-value="all">全部早餐</button>
+              <button type="button" class="chip" data-value="台式家常">台式</button>
+              <button type="button" class="chip" data-value="韓式下飯">韓式</button>
+              <button type="button" class="chip" data-value="日式清爽">日式</button>
+              <button type="button" class="chip" data-value="西式義麵">西式</button>
+            </div>
+          </div>
+
+          <label class="toggle-row">
+            <div>
+              <span class="toggle-title">避開近 <strong id="afAvoidDaysLabel">7</strong> 天吃過的菜</span>
+              <span class="toggle-desc">關閉則不限制近期吃過的菜色</span>
+            </div>
+            <input type="checkbox" id="afAvoidRecentToggle" checked />
+            <span class="switch"></span>
+          </label>
+
+          <label class="toggle-row">
+            <div>
+              <span class="toggle-title">覆蓋本週已排好的天數</span>
+              <span class="toggle-desc">開啟會重排整週 7 天；關閉只補齊空白的天數</span>
+            </div>
+            <input type="checkbox" id="afOverwriteToggle" checked />
+            <span class="switch"></span>
+          </label>
+        </div>
+
+        <div class="form-actions" style="margin-top:16px">
+          <button type="button" class="secondary-btn" data-close-modal="autoFillWeekModal">取消</button>
+          <button type="button" id="confirmAutoFillWeekBtn" class="primary-btn">✨ 開始排滿一週</button>
+        </div>
+      </div>
     </div>
   </div>
 
