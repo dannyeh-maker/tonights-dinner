@@ -102,6 +102,8 @@
               <div class="chip-row" id="wheelMealChips">
                 <button class="chip active" data-value="all">全部</button>
                 <button class="chip" data-value="main">🌙 主菜正餐</button>
+                <button class="chip" data-value="side">🥗 開胃小菜</button>
+                <button class="chip" data-value="banquet">🏮 辦桌大菜</button>
                 <button class="chip" data-value="soup">🍲 煲湯湯品</button>
                 <button class="chip" data-value="breakfast">☀️ 元氣早餐</button>
               </div>
@@ -303,11 +305,13 @@
           <div class="card library-filters">
             <div class="search-box">
               <span class="search-icon">🔍</span>
-              <input type="search" id="recipeSearchInput" placeholder="搜尋菜名、煲湯、早餐或食材（例如：雞湯、排骨、蛋餅、泡菜…）" />
+              <input type="search" id="recipeSearchInput" placeholder="搜尋菜名、小菜、辦桌菜、煲湯、早餐或食材…" />
             </div>
             <div class="chip-row" id="libraryMealChips">
               <button class="chip active" data-meal="all">全部類型</button>
               <button class="chip" data-meal="main">🌙 主菜正餐</button>
+              <button class="chip" data-meal="side">🥗 開胃小菜</button>
+              <button class="chip" data-meal="banquet">🏮 辦桌大菜</button>
               <button class="chip" data-meal="soup">🍲 煲湯湯品</button>
               <button class="chip" data-meal="breakfast">☀️ 元氣早餐</button>
             </div>
@@ -318,7 +322,7 @@
               <button class="chip" data-scope="fresh">✨ 近期沒吃過</button>
             </div>
             <div class="chip-row" id="libraryCuisineChips"></div>
-            <div class="muted sm-text" id="libraryCountInfo">共 112 道菜譜</div>
+            <div class="muted sm-text" id="libraryCountInfo">共 150 道菜譜</div>
           </div>
 
           <div id="recipeGrid" class="recipe-grid"></div>
@@ -368,7 +372,7 @@
       </section>
 
       <footer class="app-footer">
-        <span id="appVersionText">今晚煮什麼？ v1.6 · 112 道內建食譜</span>
+        <span id="appVersionText">今晚煮什麼？ v1.7 · 150 道內建食譜</span>
         <span aria-hidden="true">·</span>
         <button id="checkUpdateBtn" class="footer-link-btn" type="button">🔄 檢查更新</button>
       </footer>
@@ -459,6 +463,8 @@
             <label for="rfMealType">餐點類型</label>
             <select id="rfMealType">
               <option value="main">🌙 主菜正餐</option>
+              <option value="side">🥗 開胃小菜</option>
+              <option value="banquet">🏮 辦桌大菜</option>
               <option value="soup">🍲 煲湯湯品</option>
               <option value="breakfast">☀️ 元氣早餐</option>
             </select>

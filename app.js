@@ -5,7 +5,7 @@ import {
   WEEKDAYS,
 } from './recipes.js';
 
-const APP_VERSION = 'v1.6';
+const APP_VERSION = 'v1.7';
 const STORAGE_KEY = 'tonights_dinner_proto_v1';
 
 const WHEEL_PALETTE = [
@@ -113,15 +113,16 @@ function getAllRecipes() {
 }
 
 function getMealType(recipe) {
-  if (recipe?.mealType === 'breakfast') return 'breakfast';
-  if (recipe?.mealType === 'soup') return 'soup';
-  return 'main';
+  const valid = ['breakfast', 'soup', 'side', 'banquet', 'main'];
+  return valid.includes(recipe?.mealType) ? recipe.mealType : 'main';
 }
 
 function renderMealBadge(recipe) {
   const mt = getMealType(recipe);
   if (mt === 'breakfast') return '<span class="tag breakfast">☀️ 早餐</span>';
   if (mt === 'soup') return '<span class="tag soup">🍲 煲湯</span>';
+  if (mt === 'side') return '<span class="tag side">🥗 小菜</span>';
+  if (mt === 'banquet') return '<span class="tag banquet">🏮 辦桌菜</span>';
   return '';
 }
 
@@ -129,6 +130,8 @@ function getMealPrefix(recipe) {
   const mt = getMealType(recipe);
   if (mt === 'breakfast') return '☀️ 早餐 · ';
   if (mt === 'soup') return '🍲 煲湯 · ';
+  if (mt === 'side') return '🥗 小菜 · ';
+  if (mt === 'banquet') return '🏮 辦桌菜 · ';
   return '';
 }
 
@@ -889,7 +892,11 @@ function renderLibrary() {
           ? '早餐 元氣早餐 早午餐'
           : mt === 'soup'
             ? '煲湯 湯品 燉湯 湯'
-            : '主菜 正餐 午晚餐 晚餐';
+            : mt === 'side'
+              ? '開胃小菜 小菜 涼拌 涼菜'
+              : mt === 'banquet'
+                ? '辦桌菜 辦桌大菜 宴客 大菜'
+                : '主菜 正餐 午晚餐 晚餐';
       const hay = [
         r.name,
         r.cuisine,
@@ -1150,7 +1157,16 @@ function renderPickRecipeList(query) {
   const list = getAllRecipes().filter((r) => {
     if (!q) return true;
     const mt = getMealType(r);
-    const mealHint = mt === 'breakfast' ? '早餐' : mt === 'soup' ? '煲湯 湯品' : '晚餐 主菜';
+    const mealHint =
+      mt === 'breakfast'
+        ? '早餐'
+        : mt === 'soup'
+          ? '煲湯 湯品'
+          : mt === 'side'
+            ? '開胃小菜 涼拌 小菜'
+            : mt === 'banquet'
+              ? '辦桌菜 辦桌大菜 宴客'
+              : '晚餐 主菜';
     return (
       r.name.toLowerCase().includes(q) ||
       r.cuisine.toLowerCase().includes(q) ||

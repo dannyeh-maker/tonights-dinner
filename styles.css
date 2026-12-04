@@ -587,6 +587,16 @@ body.phone-preview .sheet-handle {
   color: #23695e;
 }
 
+.tag.side {
+  background: #eaf4e4;
+  color: #3a7033;
+}
+
+.tag.banquet {
+  background: #fde8e2;
+  color: #b53421;
+}
+
 /* Wheel Tab */
 .wheel-layout {
   display: grid;
