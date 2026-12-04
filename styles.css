@@ -512,6 +512,53 @@ body.phone-preview .sheet-handle {
   color: var(--danger);
 }
 
+/* YouTube Recipe Link Buttons */
+.yt-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-decoration: none;
+  background: #fff0f0;
+  color: #cc2929;
+  border: 1px solid #f5c2c2;
+  padding: 9px 14px;
+  border-radius: 12px;
+  font-weight: 700;
+  font-size: 0.88rem;
+  white-space: nowrap;
+  transition: background 0.15s ease, transform 0.14s ease, border-color 0.15s ease;
+}
+
+.yt-btn:hover {
+  background: #ffe0e0;
+  border-color: #e89b9b;
+}
+
+.yt-btn:active {
+  transform: scale(0.96);
+}
+
+.yt-btn.sm {
+  padding: 6px 10px;
+  font-size: 0.8rem;
+  border-radius: 10px;
+}
+
+.yt-btn.full {
+  width: 100%;
+  margin-top: 12px;
+  padding: 11px 16px;
+  font-size: 0.92rem;
+}
+
+.combo-dish-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 /* Chips & Toggles */
 .chip-row {
   display: flex;

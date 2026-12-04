@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tonights-dinner-pwa-v9';
+const CACHE_NAME = 'tonights-dinner-pwa-v10';
 
 const APP_SHELL_ASSETS = [
   './',

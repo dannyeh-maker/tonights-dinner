@@ -314,6 +314,7 @@
                 <button id="resCookTonightBtn" class="primary-btn">✓ 決定今天煮這道</button>
                 <button id="resAddWeeklyBtn" class="secondary-btn">📅 加入一週菜單</button>
                 <button id="resViewDetailBtn" class="ghost-btn">查看步驟</button>
+                <a id="resYoutubeBtn" class="yt-btn" href="#" target="_blank" rel="noopener noreferrer">▶ YouTube 做法</a>
                 <button id="resSpinAgainBtn" class="ghost-btn">再抽一次</button>
               </div>
             </div>
@@ -495,7 +496,7 @@
       </section>
 
       <footer class="app-footer">
-        <span id="appVersionText">今晚煮什麼？ v2.0 · 150 道內建食譜</span>
+        <span id="appVersionText">今晚煮什麼？ v2.1 · 150 道內建食譜</span>
         <span aria-hidden="true">·</span>
         <button id="checkUpdateBtn" class="footer-link-btn" type="button">🔄 檢查更新</button>
       </footer>
@@ -629,6 +630,11 @@
         <div class="field">
           <label for="rfSteps">簡易做法步驟（每行一個步驟）</label>
           <textarea id="rfSteps" rows="4" placeholder="1. 備料切塊&#10;2. 熱鍋炒香&#10;3. 調味起鍋"></textarea>
+        </div>
+
+        <div class="field">
+          <label for="rfVideoUrl">指定 YouTube 教學連結（選填，留空將自動搜尋菜名做法）</label>
+          <input type="url" id="rfVideoUrl" placeholder="https://www.youtube.com/watch?v=..." />
         </div>
 
         <div class="form-actions">

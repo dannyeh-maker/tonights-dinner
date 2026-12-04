@@ -5,7 +5,7 @@ import {
   WEEKDAYS,
 } from './recipes.js';
 
-const APP_VERSION = 'v2.0';
+const APP_VERSION = 'v2.1';
 const STORAGE_KEY = 'tonights_dinner_proto_v1';
 
 const SERVING_PRESETS = {
@@ -253,6 +253,14 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function getYoutubeRecipeUrl(recipe) {
+  if (recipe?.videoUrl && /^https?:\/\//i.test(recipe.videoUrl.trim())) {
+    return recipe.videoUrl.trim();
+  }
+  const query = `${recipe?.name || ''} 做法 食譜`.trim();
+  return `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
 }
 
 let toastTimer = null;
@@ -557,9 +565,18 @@ function renderComboDishRow(recipeId, kind, idx) {
           </div>
         </div>
       </div>
-      <button class="secondary-btn sm" data-swap-kind="${kind}" data-swap-idx="${idx}" title="只換掉這一道">
-        🔄 換一道
-      </button>
+      <div class="combo-dish-actions">
+        <a
+          class="yt-btn sm"
+          href="${escapeHtml(getYoutubeRecipeUrl(r))}"
+          target="_blank"
+          rel="noopener noreferrer"
+          title="在 YouTube 搜尋「${escapeHtml(r.name)}」做法影片"
+        >▶ YT</a>
+        <button class="secondary-btn sm" data-swap-kind="${kind}" data-swap-idx="${idx}" title="只換掉這一道">
+          🔄 換一道
+        </button>
+      </div>
     </div>
   `;
 }
@@ -862,6 +879,11 @@ function showWheelWinner(recipe) {
         `<span class="ing-pill">${escapeHtml(ing.name)} ${formatNumber(ing.amount)}${escapeHtml(ing.unit)}</span>`
     )
     .join('');
+
+  const ytBtn = document.getElementById('resYoutubeBtn');
+  if (ytBtn) {
+    ytBtn.href = getYoutubeRecipeUrl(recipe);
+  }
 
   const card = document.getElementById('wheelResultCard');
   card.classList.remove('hidden');
@@ -1495,6 +1517,14 @@ function renderLibrary() {
           <div class="recipe-card-actions">
             <button class="secondary-btn sm" data-open-pick-day="${r.id}">📅 排入菜單</button>
             <button class="ghost-btn sm" data-open-detail="${r.id}">查看做法</button>
+            <a
+              class="yt-btn sm"
+              href="${escapeHtml(getYoutubeRecipeUrl(r))}"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="在 YouTube 看「${escapeHtml(r.name)}」做法"
+              style="flex:0 0 auto"
+            >▶ YT</a>
           </div>
         </article>
       `;
@@ -1627,6 +1657,14 @@ function openRecipeDetail(recipeId) {
             : '<li>自由發揮你的拿手步驟！</li>'
         }
       </ol>
+      <a
+        class="yt-btn full"
+        href="${escapeHtml(getYoutubeRecipeUrl(r))}"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        ▶ ${r.videoUrl ? '開啟指定 YouTube 教學影片 ↗' : `到 YouTube 搜尋「${escapeHtml(r.name)}」做法教學 ↗`}
+      </a>
     </div>
 
     <div class="result-actions" style="margin-top:20px">
@@ -1798,6 +1836,7 @@ function openCustomRecipeForm(editId = null) {
     document.getElementById('rfDiff').value = r.difficulty;
     document.getElementById('rfSummary').value = r.summary || '';
     document.getElementById('rfSteps').value = (r.steps || []).join('\n');
+    document.getElementById('rfVideoUrl').value = r.videoUrl || '';
     (r.ingredients || []).forEach((ing) => addIngredientFormRow(ing));
   } else {
     document.getElementById('recipeFormTitle').textContent = '新增私房菜';
@@ -1805,6 +1844,7 @@ function openCustomRecipeForm(editId = null) {
     document.getElementById('rfEmoji').value = '🍲';
     document.getElementById('rfMealType').value = 'main';
     document.getElementById('rfTime').value = 20;
+    document.getElementById('rfVideoUrl').value = '';
     addIngredientFormRow({ name: '', amount: 1, unit: '份', category: 'produce' });
     addIngredientFormRow({ name: '', amount: 200, unit: '克', category: 'meat' });
   }
@@ -1850,6 +1890,7 @@ function saveCustomRecipe(e) {
       ? ingredients
       : [{ name: name, amount: 1, unit: '份', category: 'produce' }],
     steps: steps.length ? steps : ['準備食材並依喜好烹調上桌！'],
+    videoUrl: document.getElementById('rfVideoUrl').value.trim(),
     isCustom: true,
   };
 
