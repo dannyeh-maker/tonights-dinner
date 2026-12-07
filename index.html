@@ -51,6 +51,9 @@
         <button class="nav-btn active" data-tab="wheel">
           <span class="nav-icon">🎡</span>今晚抽一抽
         </button>
+        <button class="nav-btn" data-tab="fridge">
+          <span class="nav-icon">🧊</span>清冰箱料理
+        </button>
         <button class="nav-btn" data-tab="weekly">
           <span class="nav-icon">📅</span>一週菜單
           <span class="nav-pill" id="weeklyCountBadge">0</span>
@@ -89,10 +92,15 @@
           <div class="today-chip" id="todayBannerChip"></div>
         </div>
 
-        <!-- Mode Switcher: Combo Planner vs Single Wheel -->
-        <div class="segmented-control home-mode-switch" role="tablist">
-          <button class="seg-btn active" data-homemode="combo" role="tab">🍽️ 依人數配菜</button>
-          <button class="seg-btn" data-homemode="wheel" role="tab">🎡 單道轉盤</button>
+        <!-- Mode Switcher: Combo Planner vs Single Wheel + Standalone Fridge Button -->
+        <div class="home-top-bar">
+          <div class="segmented-control home-mode-switch" role="tablist" style="margin-bottom:0">
+            <button class="seg-btn active" data-homemode="combo" role="tab">🍽️ 依人數配菜</button>
+            <button class="seg-btn" data-homemode="wheel" role="tab">🎡 單道轉盤</button>
+          </div>
+          <button type="button" id="jumpFridgeHeroBtn" class="fridge-standalone-btn">
+            🧊 清冰箱料理
+          </button>
         </div>
 
         <!-- MODE A: SERVINGS COMBO PLANNER -->
@@ -327,6 +335,81 @@
         </div>
       </section>
 
+      <!-- TAB 1.5: FRIDGE-CLEARING & LATE-NIGHT SUBSTITUTION -->
+      <section id="tab-fridge" class="tab-panel" aria-label="清冰箱料理">
+        <div class="section-intro">
+          <div>
+            <h2>🧊 清冰箱＆深夜變身料理</h2>
+            <p class="muted">分葷／素勾選冰箱剩餘食材，自動找出「不用買馬上開火」與「深夜少 1～2 樣也能換料變身」的家常好菜！</p>
+          </div>
+          <div class="intro-actions">
+            <button type="button" id="fridgeDemoMeatBtn" class="secondary-btn sm">🌙 宵夜葷食示範</button>
+            <button type="button" id="fridgeDemoVegBtn" class="secondary-btn sm">🌱 素食清冰箱示範</button>
+            <button type="button" id="fridgeClearAllBtn" class="ghost-btn sm">清空重選</button>
+          </div>
+        </div>
+
+        <div class="fridge-layout">
+          <!-- Left: Fridge Ingredient Picker -->
+          <div class="card filter-card">
+            <div class="card-header-row">
+              <h3>1. 選擇葷素與冰箱食材</h3>
+              <span class="match-count" id="fridgeSelectedCountBadge">已選 0 樣</span>
+            </div>
+
+            <div class="filter-group">
+              <label class="filter-label">🍽️ 清冰箱飲食模式（葷／素分流）</label>
+              <div class="chip-row" id="fridgeDietChips">
+                <button type="button" class="chip active" data-fridge-diet="all">🍽️ 葷素不限</button>
+                <button type="button" class="chip" data-fridge-diet="meat">🍖 葷食料理</button>
+                <button type="button" class="chip" data-fridge-diet="veg">🥬 素食料理</button>
+              </div>
+            </div>
+            <div data-veg-slot="fridge"></div>
+
+            <div class="filter-group">
+              <label class="filter-label">🧺 點選冰箱現有食材（自動模糊歸一，點「豆腐」即可配對所有豆腐）</label>
+              <div class="fridge-cat-tabs" id="fridgeCatTabs"></div>
+              <div class="chip-row fridge-quick-chips" id="fridgeQuickChips"></div>
+            </div>
+
+            <form id="fridgeCustomForm" class="fridge-custom-form">
+              <input
+                type="text"
+                id="fridgeCustomInput"
+                placeholder="手動輸入其他食材（例：地瓜、泡麵、鮪魚、年糕…）"
+              />
+              <button type="submit" class="secondary-btn sm">+ 加入</button>
+            </form>
+
+            <div class="fridge-basket-box">
+              <div class="fridge-basket-head">
+                <span>🧊 目前冰箱已勾選食材</span>
+                <span class="muted sm-text">（鹽、糖、醬油、油醋等基本調味預設家裡已有）</span>
+              </div>
+              <div id="fridgeSelectedList" class="fridge-selected-list"></div>
+            </div>
+          </div>
+
+          <!-- Right: Smart Matched Recipes & Substitutions -->
+          <div class="card fridge-stage-card">
+            <div class="fridge-stage-head">
+              <div>
+                <h3>2. 智慧配對＆深夜替代方案</h3>
+                <p class="muted sm-text" id="fridgeMatchSummary">請從左側點選至少 1 樣冰箱現有食材</p>
+              </div>
+              <div class="chip-row compact" id="fridgeTierChips">
+                <button type="button" class="chip active" data-fridge-tier="all">全部推薦</button>
+                <button type="button" class="chip" data-fridge-tier="ready">🔥 馬上開火</button>
+                <button type="button" class="chip" data-fridge-tier="almost">🌙 差1~2樣可替代</button>
+              </div>
+            </div>
+
+            <div id="fridgeResultsList" class="fridge-results-list"></div>
+          </div>
+        </div>
+      </section>
+
       <!-- TAB 2: WEEKLY PLANNER -->
       <section id="tab-weekly" class="tab-panel" aria-label="一週菜單規劃">
         <div class="section-intro">
@@ -501,7 +584,7 @@
       </section>
 
       <footer class="app-footer">
-        <span id="appVersionText">今晚煮什麼？ v2.3 · 210 道內建食譜</span>
+        <span id="appVersionText">今晚煮什麼？ v2.4 · 210 道內建食譜</span>
         <span aria-hidden="true">·</span>
         <button id="checkUpdateBtn" class="footer-link-btn" type="button">🔄 檢查更新</button>
       </footer>
@@ -512,6 +595,10 @@
       <button class="m-nav-btn active" data-tab="wheel">
         <span class="m-icon-wrap"><span class="m-icon">🎡</span></span>
         <span>抽一抽</span>
+      </button>
+      <button class="m-nav-btn" data-tab="fridge">
+        <span class="m-icon-wrap"><span class="m-icon">🧊</span></span>
+        <span>清冰箱</span>
       </button>
       <button class="m-nav-btn" data-tab="weekly">
         <span class="m-icon-wrap">

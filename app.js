@@ -5,7 +5,7 @@ import {
   WEEKDAYS,
 } from './recipes.js';
 
-const APP_VERSION = 'v2.3';
+const APP_VERSION = 'v2.4';
 const STORAGE_KEY = 'tonights_dinner_proto_v1';
 
 const SERVING_PRESETS = {
@@ -100,6 +100,10 @@ function createInitialState() {
       { id: 'ex1', name: '鮮奶', qty: '1 瓶' },
     ],
     hidePantry: false,
+    fridgeState: {
+      diet: 'all', // 'all' | 'meat' | 'veg'
+      selected: ['雞蛋', '番茄', '高麗菜', '白飯'],
+    },
   };
 }
 
@@ -124,6 +128,12 @@ function loadState() {
       ...parsed,
       mealSettings: { ...defaultMealSettings(), ...(parsed.mealSettings || {}) },
       weeklyBreakfast: mergedWeeklyBreakfast,
+      fridgeState: {
+        diet: parsed.fridgeState?.diet || 'all',
+        selected: Array.isArray(parsed.fridgeState?.selected)
+          ? parsed.fridgeState.selected
+          : ['雞蛋', '番茄', '高麗菜', '白飯'],
+      },
     };
   } catch {
     return init;
@@ -169,6 +179,8 @@ const ui = {
   pickRecipeTargetDay: null,
   pickRecipeSlot: 'main', // 'main' | 'breakfast'
   customPhotoDataUrl: '',
+  fridgeCategory: 'produce',
+  fridgeTier: 'all', // 'all' | 'ready' | 'almost'
 };
 
 // Helpers
@@ -374,6 +386,7 @@ function switchTab(tabName, silent = false) {
     b.classList.toggle('active', b.dataset.tab === tabName);
   });
   if (tabName === 'wheel') drawWheel();
+  if (tabName === 'fridge') renderFridgeTab();
   if (tabName === 'weekly') renderWeekly();
   if (tabName === 'shopping') renderShopping();
   if (tabName === 'library') {
@@ -592,6 +605,7 @@ function renderVegPanels() {
     autofill: comboVeg,
     wheel: ui.wheelFilters.cuisine === '素食料理',
     library: ui.libraryFilters.cuisine === '素食料理',
+    fridge: state.fridgeState?.diet === 'veg',
   };
   const html = vegPanelHtml();
   document.querySelectorAll('[data-veg-slot]').forEach((slot) => {
@@ -606,6 +620,7 @@ function onVegSettingsChanged() {
   if (isVegMode(s.cuisines) || s.breakfastCuisine === '素食料理') generateMealCombo(false);
   if (ui.wheelFilters.cuisine === '素食料理') refreshWheelPool(true);
   if (ui.libraryFilters.cuisine === '素食料理') renderLibrary();
+  if (state.fridgeState?.diet === 'veg') renderFridgeTab();
 }
 
 function buildDayCombo(settings, weekUsedBreakfast = new Set(), weekUsedDinner = new Set()) {
@@ -1109,6 +1124,582 @@ function showWheelWinner(recipe) {
   const card = document.getElementById('wheelResultCard');
   card.classList.remove('hidden');
   card.dataset.recipeId = recipe.id;
+}
+
+// ==========================================
+// TAB 1.5: FRIDGE-CLEARING & LATE-NIGHT SUBSTITUTION (清冰箱料理)
+// ==========================================
+const FRIDGE_CATEGORIES = [
+  {
+    key: 'produce',
+    label: '🥬 蔬菜根莖',
+    items: [
+      { label: '高麗菜', re: /高麗菜/ },
+      { label: '青菜', re: /(青江菜|菠菜|空心菜|龍鬚菜|過貓|西洋菜|美生菜)/ },
+      { label: '花椰菜', re: /(花椰菜|青花菜)/ },
+      { label: '大白菜', re: /(大白菜|白菜)/ },
+      { label: '番茄', re: /(番茄|牛番茄|小番茄)/ },
+      { label: '馬鈴薯', re: /馬鈴薯/ },
+      { label: '紅蘿蔔', re: /紅蘿蔔/ },
+      { label: '白蘿蔔', re: /白蘿蔔/ },
+      { label: '地瓜／南瓜', re: /(地瓜|南瓜|芋頭|山藥)/ },
+      { label: '小黃瓜／櫛瓜', re: /(小黃瓜|黃瓜|櫛瓜)/ },
+      { label: '茄子', re: /茄子/ },
+      { label: '苦瓜／絲瓜', re: /(苦瓜|絲瓜|冬瓜)/ },
+      { label: '四季豆／秋葵', re: /(四季豆|秋葵|豆芽)/ },
+      { label: '玉米／玉米筍', re: /(玉米|玉米筍)/ },
+      { label: '九層塔', re: /九層塔/ },
+      { label: '洋蔥', re: /洋蔥/, allium: true },
+      { label: '蔥／蒜', re: /(青蔥|蔥|蒜頭|蒜苗|韭)/, allium: true },
+    ],
+  },
+  {
+    key: 'tofu_mushroom',
+    label: '🍄 菇類豆品',
+    items: [
+      { label: '豆腐', re: /(豆腐|板豆腐|嫩豆腐|雞蛋豆腐)/ },
+      { label: '豆包／豆皮', re: /(豆包|豆皮|腐竹)/ },
+      { label: '豆干／素雞', re: /(豆干|干絲|素雞|素肉)/ },
+      { label: '杏鮑菇', re: /杏鮑菇/ },
+      { label: '香菇', re: /(香菇|乾香菇|鮮香菇)/ },
+      { label: '鴻喜菇／蘑菇', re: /(鴻喜菇|蘑菇|雪白菇|雙菇)/ },
+      { label: '金針菇', re: /金針菇/ },
+      { label: '猴頭菇', re: /猴頭菇/ },
+      { label: '黑木耳', re: /(木耳|白木耳|銀耳)/ },
+      { label: '毛豆', re: /毛豆/ },
+      { label: '蓮藕／竹筍', re: /(蓮藕|竹筍|筍|牛蒡)/ },
+      { label: '海帶／紫菜', re: /(海帶|紫菜|海苔)/ },
+    ],
+  },
+  {
+    key: 'egg_staple',
+    label: '🥚 蛋奶主食',
+    items: [
+      { label: '雞蛋', re: /雞蛋/, eggDairy: true },
+      { label: '鹹蛋／皮蛋', re: /(鹹蛋|皮蛋)/, eggDairy: true },
+      { label: '起司／乳酪', re: /(起司|乳酪)/, eggDairy: true },
+      { label: '鮮奶／奶油', re: /(鮮奶|奶油|鮮奶油)/, eggDairy: true },
+      { label: '豆漿', re: /豆漿/ },
+      { label: '白飯', re: /(白飯|白米|糯米)/ },
+      { label: '麵條', re: /(關廟麵|拉麵|烏龍麵|油麵|手工麵線|麵線)/ },
+      { label: '義大利麵', re: /(義大利麵|筆管麵)/ },
+      { label: '冬粉', re: /冬粉/ },
+      { label: '吐司／麵包', re: /(吐司|麵包)/ },
+      { label: '蛋餅皮／捲餅', re: /(蛋餅皮|餅皮|蔥油餅)/ },
+      { label: '蘿蔔糕／年糕', re: /(蘿蔔糕|年糕)/ },
+      { label: '燕麥／小米', re: /(燕麥|小米)/ },
+    ],
+  },
+  {
+    key: 'meat_seafood',
+    label: '🥩 肉類海鮮',
+    meatOnly: true,
+    items: [
+      { label: '豬肉', re: /(豬五花|豬絞肉|豬肉|豬里肌|松阪豬|鹹豬肉|梅花豬)/, isMeat: true },
+      { label: '排骨', re: /排骨/, isMeat: true },
+      { label: '雞肉', re: /(雞腿|雞胸|雞肉|雞塊|雞翅)/, isMeat: true },
+      { label: '牛肉', re: /(牛肉|牛五花|牛肋|牛腱)/, isMeat: true },
+      { label: '鴨肉', re: /鴨肉/, isMeat: true },
+      { label: '培根／火腿', re: /(培根|火腿|香腸|熱狗|午餐肉)/, isMeat: true },
+      { label: '蝦／蝦仁', re: /(白蝦|草蝦|大蝦|蝦仁|櫻花蝦)/, isMeat: true },
+      { label: '蛤蜊／鮮蚵', re: /(蛤蜊|鮮蚵)/, isMeat: true },
+      { label: '鮭魚', re: /鮭魚/, isMeat: true },
+      { label: '魚／鱈魚／鯖魚', re: /(鱈魚|鯖魚|鱸魚|魚片|黃魚|吻仔魚|小魚乾|鮪魚|魚板)/, isMeat: true },
+      { label: '中卷／海鮮', re: /(中卷|透抽|干貝|烏魚子)/, isMeat: true },
+      { label: '韓式泡菜', re: /泡菜/ },
+    ],
+  },
+];
+
+// Built-in lookup map from chip label -> matcher info
+const FRIDGE_ITEM_MAP = new Map();
+FRIDGE_CATEGORIES.forEach((cat) => {
+  cat.items.forEach((item) => FRIDGE_ITEM_MAP.set(item.label, item));
+});
+
+// Basic home pantry seasonings assumed available at home
+const PANTRY_BASIC_RE =
+  /^(鹽|海鹽|砂糖|冰糖|紅冰糖.*|糖|蜂蜜.*|楓糖.*|醬油|醬油膏|素蠔油.*|蠔油|烏醋|白醋|米酒|香油|黑麻油|橄欖油|食用油|沙拉油|太白粉|地瓜粉.*|中筋麵粉|低筋麵粉|水|白胡椒.*|黑胡椒|五香粉|八角|肉桂粉|花椒.*|辣油|韓式辣椒粉|乾辣椒|味醂|番茄醬|素沙茶醬|沙茶醬|豆腐乳|破布子.*)$/;
+
+function buildMatcherForToken(token) {
+  const preset = FRIDGE_ITEM_MAP.get(token);
+  if (preset) return preset.re;
+  if (token === '泡麵') return /(泡麵|拉麵|關廟麵|麵)/;
+  const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(escaped, 'i');
+}
+
+function getEffectiveFridgeTokens() {
+  const raw = state.fridgeState?.selected || [];
+  const diet = state.fridgeState?.diet || 'all';
+  const s = state.mealSettings;
+  return raw.filter((tok) => {
+    const meta = FRIDGE_ITEM_MAP.get(tok);
+    if (diet === 'veg') {
+      if (meta?.isMeat) return false;
+      if (s.vegMode === 'vegan' && (meta?.eggDairy || EGG_DAIRY_RE.test(tok))) return false;
+      if (s.vegNoAllium && (meta?.allium || ALLIUM_RE.test(tok))) return false;
+    }
+    return true;
+  });
+}
+
+function isSkippableGarnish(ingName, recipe) {
+  const title = recipe.name || '';
+  if (/(芝麻|海苔|枸杞|紅棗|話梅|月桂葉|當歸|芡實|百合)/.test(ingName)) {
+    const core = ingName.slice(0, 2);
+    return !title.includes(core);
+  }
+  if (/(香菜|芹菜|檸檬)/.test(ingName) && !title.includes(ingName.slice(0, 2))) {
+    return true;
+  }
+  if (/(老薑|嫩薑|薑)/.test(ingName) && !title.includes('薑') && !title.includes('三杯') && !title.includes('麻油')) {
+    return true;
+  }
+  if (/(青蔥|蔥|蒜頭|辣椒)/.test(ingName) && !title.includes('蔥') && !title.includes('蒜') && !title.includes('辣')) {
+    return true;
+  }
+  if (/(紅蘿蔔|彩椒)/.test(ingName) && !title.includes('紅蘿蔔') && !title.includes('彩椒')) {
+    return true;
+  }
+  return false;
+}
+
+// Culinary substitution families for late-night cooking when shops are closed
+function getSubstitutionTip(ingName, activeTokens, isVegDish) {
+  const s = state.mealSettings;
+  const veganMode = isVegDish && s.vegMode === 'vegan';
+  const noAllium = isVegDish && s.vegNoAllium;
+
+  const hasInFridge = (candidates) =>
+    activeTokens.find((tok) => {
+      const re = buildMatcherForToken(tok);
+      return candidates.some((c) => re.test(c)) && !re.test(ingName);
+    });
+
+  // 1. Mushrooms swap with any other mushroom / wood ear / tofu skin
+  if (/(杏鮑菇|香菇|鴻喜菇|蘑菇|金針菇|猴頭菇)/.test(ingName)) {
+    const alt = hasInFridge(['杏鮑菇', '香菇', '鴻喜菇', '金針菇', '猴頭菇', '黑木耳', '豆包']);
+    if (alt) {
+      return { inFridge: true, text: `缺「${ingName}」👉 直接用你冰箱的「${alt}」頂替，照樣吸飽醬汁變新口感！` };
+    }
+    return { inFridge: false, text: `缺「${ingName}」：深夜可改用任意鮮菇、黑木耳、豆包或板豆腐塊替代` };
+  }
+
+  // 2. Tofu / soy family swap
+  if (/(豆腐|豆包|豆皮|豆干|素雞)/.test(ingName)) {
+    const cands = veganMode
+      ? ['板豆腐', '嫩豆腐', '豆包', '豆干', '素雞', '杏鮑菇']
+      : ['板豆腐', '嫩豆腐', '豆包', '豆干', '雞蛋'];
+    const alt = hasInFridge(cands);
+    if (alt) {
+      return { inFridge: true, text: `缺「${ingName}」👉 直接用你冰箱的「${alt}」頂替，風味一樣超搭！` };
+    }
+    return {
+      inFridge: false,
+      text: veganMode
+        ? `缺「${ingName}」：板豆腐、豆包、豆干或厚切杏鮑菇都可互相替換`
+        : `缺「${ingName}」：可改用豆干、豆包，或直接打 2 顆雞蛋煎香吸醬汁`,
+    };
+  }
+
+  // 3. Leafy / stir-fry greens swap
+  if (/(高麗菜|青江菜|菠菜|空心菜|龍鬚菜|大白菜|花椰菜|美生菜|四季豆|秋葵|水蓮)/.test(ingName)) {
+    const alt = hasInFridge(['高麗菜', '青江菜', '菠菜', '花椰菜', '大白菜', '小黃瓜', '四季豆']);
+    if (alt) {
+      return { inFridge: true, text: `缺「${ingName}」👉 直接換成你冰箱的「${alt}」，大火快炒一樣清甜！` };
+    }
+    return { inFridge: false, text: `缺「${ingName}」：可換冰箱任意葉菜、豆芽菜或冷凍蔬菜` };
+  }
+
+  // 4. Basil / herbs
+  if (/九層塔/.test(ingName)) {
+    if (noAllium) {
+      return { inFridge: false, text: `缺「九層塔」：可改用老薑片煸黑麻油或少許香椿醬，變身麻油薑香風味！` };
+    }
+    const alt = hasInFridge(['青蔥', '洋蔥']);
+    if (alt) {
+      return { inFridge: true, text: `缺「九層塔」👉 改放你冰箱的「${alt}」爆香，變身蔥香家常風味！` };
+    }
+    return { inFridge: false, text: `缺「九層塔」：可改放蔥段、香菜，或純用老薑＋麻油爆香變麻油風味` };
+  }
+
+  // 5. Alliums (蔥/蒜/洋蔥)
+  if (/(洋蔥|青蔥|蔥|蒜頭|蒜苗)/.test(ingName)) {
+    return { inFridge: false, text: `缺「${ingName}」：可改用老薑片、九層塔或起鍋淋少許黑麻油／香油提香` };
+  }
+
+  // 6. Cream / Milk / Coconut milk
+  if (/(鮮奶油|椰漿|鮮奶)/.test(ingName)) {
+    const alt = veganMode ? hasInFridge(['豆漿']) : hasInFridge(['鮮奶', '起司', '豆漿']);
+    if (alt) {
+      return { inFridge: true, text: `缺「${ingName}」👉 用你冰箱的「${alt}」替代，變身清爽濃醇風味！` };
+    }
+    return {
+      inFridge: false,
+      text: veganMode
+        ? `缺「${ingName}」：可用無糖濃豆漿加少許橄欖油替代，變身日式豆乳白醬風！`
+        : `缺「${ingName}」：可用鮮奶＋1 片起司（或無糖濃豆漿）煮出濃郁奶香`,
+    };
+  }
+
+  // 7. Cheese
+  if (/(起司|乳酪)/.test(ingName)) {
+    return {
+      inFridge: false,
+      text: veganMode
+        ? `缺「${ingName}」：可淋胡麻醬或撒熟白芝麻增添堅果濃香`
+        : `缺「${ingName}」：可改淋半熟滑蛋液或少許美乃滋增加滑順濃郁感`,
+    };
+  }
+
+  // 8. Noodles / Pasta / Vermicelli / Rice / Wraps
+  if (/(麵|冬粉|白飯|白米|糯米|吐司|麵包|餅皮|蘿蔔糕|年糕|燕麥|小米)/.test(ingName)) {
+    const alt = hasInFridge(['白飯', '麵條', '義大利麵', '冬粉', '吐司', '蛋餅皮', '燕麥', '泡麵']);
+    if (alt) {
+      return { inFridge: true, text: `缺「${ingName}」👉 直接改配你有的「${alt}」，變身蓋飯／拌麵新吃法！` };
+    }
+    return { inFridge: false, text: `缺「${ingName}」：宵夜可改用泡麵麵體、冬粉、吐司，或直接淋在熱白飯上變燴飯！` };
+  }
+
+  // 9. Eggs (only in non-vegan recipes)
+  if (/(雞蛋|鹹蛋|皮蛋)/.test(ingName) && !veganMode) {
+    const alt = hasInFridge(['板豆腐', '嫩豆腐', '豆包']);
+    if (alt) {
+      return { inFridge: true, text: `缺「${ingName}」👉 可改用你冰箱的「${alt}」壓碎拌炒或切塊吸汁！` };
+    }
+    return { inFridge: false, text: `缺「${ingName}」：可改用嫩豆腐、豆包切條一起煨煮照樣滑嫩下飯` };
+  }
+
+  // 10. Meat & Seafood (only in non-veg recipes)
+  if (!isVegDish && MEAT_FALLBACK_RE.test(ingName)) {
+    const alt = hasInFridge(['豬肉', '雞肉', '牛肉', '培根', '蝦仁', '蛤蜊', '雞蛋', '板豆腐', '杏鮑菇']);
+    if (alt) {
+      return { inFridge: true, text: `缺「${ingName}」👉 直接換成你冰箱的「${alt}」，同款醬汁照炒一樣超香！` };
+    }
+    return { inFridge: false, text: `缺「${ingName}」：深夜沒這款肉可改用雞蛋、培根、鮪魚罐頭，或切塊豆腐鮮菇替代！` };
+  }
+
+  // 11. Specialty sauces (胡麻醬 / 咖哩 / 味噌 / 泡菜 / 辣豆瓣)
+  if (/胡麻醬|芝麻醬/.test(ingName)) {
+    return { inFridge: false, text: `缺「${ingName}」：可用花生醬＋醬油＋少許醋與熱水調開，一秒自製香濃麻醬！` };
+  }
+  if (/咖哩/.test(ingName)) {
+    return { inFridge: false, text: `缺「${ingName}」：可改用醬油＋糖＋少許麻油／奶油燉煮，變身日式馬鈴薯燉菜風！` };
+  }
+  if (/味噌|大醬/.test(ingName)) {
+    return { inFridge: false, text: `缺「${ingName}」：可改用醬油＋少許糖與香油煮成台式清甜蔬菜湯底` };
+  }
+  if (/豆瓣醬/.test(ingName)) {
+    return { inFridge: false, text: `缺「${ingName}」：可改用醬油膏＋少許辣椒或黑胡椒，變身家常紅燒風味` };
+  }
+
+  // Generic fallback for any other single missing ingredient
+  return { inFridge: false, text: `缺「${ingName}」：深夜可省略或用冰箱相近蔬菜／菇豆類自由替換，微調醬油鹹甜即可` };
+}
+
+const MEAT_FALLBACK_RE = /(豬|牛|雞|鴨|排骨|培根|火腿|蝦|蛤蜊|鮮蚵|鮭魚|鱈魚|鯖魚|鱸魚|魚|中卷|干貝|烏魚子)/;
+
+function evaluateRecipeForFridge(recipe, activeTokens) {
+  const matchers = activeTokens.map((t) => ({ token: t, re: buildMatcherForToken(t) }));
+  const isVeg = isVegRecipe(recipe);
+
+  const matched = [];
+  const skippable = [];
+  const missingCore = [];
+
+  for (const ing of recipe.ingredients || []) {
+    const name = ing.name;
+    const hit = matchers.find((m) => m.re.test(name));
+    if (hit) {
+      matched.push(name);
+      continue;
+    }
+    if (PANTRY_BASIC_RE.test(name)) {
+      continue;
+    }
+    if (isSkippableGarnish(name, recipe)) {
+      skippable.push(name);
+      continue;
+    }
+    missingCore.push(name);
+  }
+
+  if (matched.length === 0) return null;
+
+  const subTips = missingCore.map((m) => ({
+    ing: m,
+    ...getSubstitutionTip(m, activeTokens, isVeg),
+  }));
+  const unresolvedCount = subTips.filter((t) => !t.inFridge).length;
+
+  let tier = 'more';
+  let badgeClass = 'more';
+  let badgeText = `🛒 還差 ${missingCore.length} 樣食材`;
+
+  if (missingCore.length === 0) {
+    tier = 'ready';
+    badgeClass = 'ready';
+    badgeText = '🔥 不用買！馬上能開火';
+  } else if (unresolvedCount === 0 && missingCore.length <= 2) {
+    tier = 'ready';
+    badgeClass = 'sub';
+    badgeText = '🔄 冰箱現有食材可頂替開火！';
+  } else if (missingCore.length <= 2) {
+    tier = 'almost';
+    badgeClass = 'almost';
+    badgeText = `🌙 只差 ${missingCore.length} 樣・可替代變身`;
+  }
+
+  const totalCore = matched.length + missingCore.length;
+  const ratio = totalCore > 0 ? matched.length / totalCore : 1;
+
+  return {
+    recipe,
+    tier,
+    badgeClass,
+    badgeText,
+    matched,
+    skippable,
+    missingCore,
+    subTips,
+    unresolvedCount,
+    ratio,
+  };
+}
+
+function renderFridgeTab() {
+  const diet = state.fridgeState?.diet || 'all';
+  const s = state.mealSettings;
+  const selected = state.fridgeState?.selected || [];
+  const activeTokens = getEffectiveFridgeTokens();
+
+  // Sync diet chips
+  document.querySelectorAll('#fridgeDietChips .chip').forEach((c) => {
+    c.classList.toggle('active', c.dataset.fridgeDiet === diet);
+  });
+  renderVegPanels();
+
+  // Filter visible categories (hide meat_seafood when diet === 'veg')
+  const visibleCats = FRIDGE_CATEGORIES.filter((cat) => !(diet === 'veg' && cat.meatOnly));
+  if (!visibleCats.some((c) => c.key === ui.fridgeCategory)) {
+    ui.fridgeCategory = visibleCats[0].key;
+  }
+
+  const catTabsEl = document.getElementById('fridgeCatTabs');
+  if (catTabsEl) {
+    catTabsEl.innerHTML = visibleCats
+      .map(
+        (cat) =>
+          `<button type="button" class="fridge-cat-btn ${cat.key === ui.fridgeCategory ? 'active' : ''}" data-fridge-cat="${cat.key}">${cat.label}</button>`
+      )
+      .join('');
+  }
+
+  const currentCat = visibleCats.find((c) => c.key === ui.fridgeCategory) || visibleCats[0];
+  const visibleItems = currentCat.items.filter((item) => {
+    if (diet === 'veg') {
+      if (s.vegMode === 'vegan' && item.eggDairy) return false;
+      if (s.vegNoAllium && item.allium) return false;
+    }
+    return true;
+  });
+
+  const quickChipsEl = document.getElementById('fridgeQuickChips');
+  if (quickChipsEl) {
+    quickChipsEl.innerHTML = visibleItems
+      .map(
+        (item) =>
+          `<button type="button" class="chip ${selected.includes(item.label) ? 'active' : ''}" data-fridge-toggle-item="${escapeHtml(item.label)}">${escapeHtml(item.label)}</button>`
+      )
+      .join('');
+  }
+
+  const countBadge = document.getElementById('fridgeSelectedCountBadge');
+  if (countBadge) countBadge.textContent = `已選 ${activeTokens.length} 樣`;
+
+  const basketEl = document.getElementById('fridgeSelectedList');
+  if (basketEl) {
+    if (!activeTokens.length) {
+      basketEl.innerHTML = `<span class="muted sm-text">尚未勾選食材 — 點上方分類按鈕或輸入食材即可開始配對！</span>`;
+    } else {
+      basketEl.innerHTML = activeTokens
+        .map(
+          (tok) => `
+          <span class="fridge-sel-pill">
+            <span>${escapeHtml(tok)}</span>
+            <button type="button" data-fridge-remove-item="${escapeHtml(tok)}" aria-label="移除${escapeHtml(tok)}">✕</button>
+          </span>
+        `
+        )
+        .join('');
+    }
+  }
+
+  document.querySelectorAll('#fridgeTierChips .chip').forEach((c) => {
+    c.classList.toggle('active', c.dataset.fridgeTier === ui.fridgeTier);
+  });
+
+  const summaryEl = document.getElementById('fridgeMatchSummary');
+  const resultsEl = document.getElementById('fridgeResultsList');
+  if (!resultsEl) return;
+
+  if (!activeTokens.length) {
+    if (summaryEl) summaryEl.textContent = '請從左側點選至少 1 樣冰箱現有食材';
+    resultsEl.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-state-icon">🧊</div>
+        <h3>打開冰箱看看還剩什麼吧！</h3>
+        <p class="muted">勾選 1～5 樣現有食材，馬上幫你找出不用出門買就能開火、或深夜換個材料就能變身的好菜。</p>
+      </div>
+    `;
+    return;
+  }
+
+  // Candidate pool filtered strictly by 葷 / 素 mode
+  const candidates = getAllRecipes().filter((r) => {
+    if (diet === 'veg') return passesVegFilters(r);
+    if (diet === 'meat') return !isVegRecipe(r);
+    return true;
+  });
+
+  const evaluated = candidates
+    .map((r) => evaluateRecipeForFridge(r, activeTokens))
+    .filter(Boolean)
+    .sort((a, b) => {
+      const tierOrder = { ready: 0, almost: 1, more: 2 };
+      if (tierOrder[a.tier] !== tierOrder[b.tier]) return tierOrder[a.tier] - tierOrder[b.tier];
+      if (a.unresolvedCount !== b.unresolvedCount) return a.unresolvedCount - b.unresolvedCount;
+      if (b.matched.length !== a.matched.length) return b.matched.length - a.matched.length;
+      return b.ratio - a.ratio;
+    });
+
+  const readyCount = evaluated.filter((x) => x.tier === 'ready').length;
+  const almostCount = evaluated.filter((x) => x.tier === 'almost').length;
+
+  const filtered = evaluated.filter((x) => {
+    if (ui.fridgeTier === 'ready') return x.tier === 'ready';
+    if (ui.fridgeTier === 'almost') return x.tier === 'almost';
+    return true;
+  });
+
+  if (summaryEl) {
+    summaryEl.textContent = `找到 ${evaluated.length} 道可做料理：🔥 馬上開火 ${readyCount} 道 · 🌙 差 1～2 樣可替代 ${almostCount} 道`;
+  }
+
+  if (!filtered.length) {
+    resultsEl.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-state-icon">🌙</div>
+        <h3>這個分類下暫無完全符合的菜色</h3>
+        <p class="muted">試試切換到「全部推薦」或多勾選 1～2 樣常備食材（如：雞蛋、豆腐、白飯、麵條）！</p>
+      </div>
+    `;
+    return;
+  }
+
+  resultsEl.innerHTML = filtered
+    .slice(0, 36)
+    .map((item) => {
+      const r = item.recipe;
+      const showSubBox = item.subTips.length > 0 && item.missingCore.length <= 3;
+      return `
+        <article class="fridge-card tier-${item.tier}">
+          <div class="fridge-card-top">
+            <div class="fridge-card-left" data-open-detail="${r.id}">
+              ${renderDishThumb(r)}
+              <div style="min-width:0">
+                <strong style="font-size:1rem">${escapeHtml(r.name)}</strong>
+                <div class="tag-row" style="margin-top:4px">
+                  ${renderMealBadge(r)}
+                  <span class="tag cuisine">${escapeHtml(r.cuisine)}</span>
+                  ${renderVegBadges(r)}
+                  <span class="tag">⏱️ ${r.time} 分</span>
+                </div>
+              </div>
+            </div>
+            <span class="fridge-tier-badge ${item.badgeClass}">${item.badgeText}</span>
+          </div>
+
+          <div class="fridge-ing-line">
+            <span class="muted">✅ 冰箱已有：</span>
+            ${item.matched.map((m) => `<span class="fridge-have-pill">${escapeHtml(m)}</span>`).join('')}
+            ${
+              item.missingCore.length
+                ? `<span class="muted" style="margin-left:4px">➕ 缺少：</span>${item.missingCore
+                    .map((m) => `<span class="fridge-miss-pill">${escapeHtml(m)}</span>`)
+                    .join('')}`
+                : ''
+            }
+          </div>
+
+          ${
+            item.skippable.length
+              ? `<div class="fridge-skip-note">👌 少 <strong>${escapeHtml(item.skippable.join('、'))}</strong> 沒關係：屬提香／配色配角，深夜可直接省略照煮！</div>`
+              : ''
+          }
+
+          ${
+            showSubBox
+              ? `
+              <div class="fridge-sub-box">
+                <div class="fridge-sub-title">🔄 深夜免出門・替代食材＆變身風味建議：</div>
+                ${item.subTips.map((t) => `<div>• ${escapeHtml(t.text)}</div>`).join('')}
+              </div>
+            `
+              : ''
+          }
+
+          <div class="fridge-card-actions">
+            <button type="button" class="secondary-btn sm" data-open-detail="${r.id}">📖 查看做法與成品照</button>
+            <button type="button" class="primary-btn sm" data-fridge-cook="${r.id}">✓ 決定煮這道</button>
+            <button type="button" class="ghost-btn sm" data-open-pick-day="${r.id}">📅 排入菜單</button>
+            ${
+              item.missingCore.length
+                ? `<button type="button" class="ghost-btn sm" data-fridge-buy="${r.id}" data-missing="${escapeHtml(item.missingCore.join('|'))}">🛒 補買缺料 (${item.missingCore.length})</button>`
+                : ''
+            }
+          </div>
+        </article>
+      `;
+    })
+    .join('');
+}
+
+function toggleFridgeItem(label) {
+  const clean = label.trim();
+  if (!clean) return;
+  const arr = state.fridgeState.selected;
+  const idx = arr.indexOf(clean);
+  if (idx >= 0) arr.splice(idx, 1);
+  else arr.push(clean);
+  saveState();
+  renderFridgeTab();
+}
+
+function addMissingIngredientsToShopping(recipeId, missingList) {
+  const r = getRecipeById(recipeId);
+  let addedCount = 0;
+  missingList.forEach((name) => {
+    const exists = state.extraShoppingItems.some((x) => x.name === name);
+    if (!exists) {
+      const ingObj = r?.ingredients?.find((i) => i.name === name);
+      state.extraShoppingItems.push({
+        id: `ex_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        name,
+        qty: ingObj ? `${formatNumber(ingObj.amount)} ${ingObj.unit}` : '',
+      });
+      addedCount++;
+    }
+  });
+  saveState();
+  updateNavBadges();
+  renderShopping();
+  showToast(
+    addedCount > 0
+      ? `已將缺少的 ${addedCount} 項食材加入採買清單！`
+      : '這些缺少的食材已經在採買清單裡囉！'
+  );
 }
 
 // ==========================================
@@ -2702,10 +3293,10 @@ function bindEvents() {
   });
 
   // Library & History subtabs
-  document.querySelectorAll('.seg-btn').forEach((btn) => {
+  document.querySelectorAll('#tab-library .seg-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       ui.activeSubtab = btn.dataset.subtab;
-      document.querySelectorAll('.seg-btn').forEach((b) =>
+      document.querySelectorAll('#tab-library .seg-btn').forEach((b) =>
         b.classList.toggle('active', b === btn)
       );
       document.querySelectorAll('.subtab-panel').forEach((p) =>
@@ -2786,6 +3377,108 @@ function bindEvents() {
 
     const detail = e.target.closest('[data-open-detail]');
     if (detail) return openRecipeDetail(detail.dataset.openDetail);
+  });
+
+  // Standalone Fridge-Clearing Jump Button & Fridge Tab Events
+  document.getElementById('jumpFridgeHeroBtn')?.addEventListener('click', () => {
+    switchTab('fridge');
+  });
+
+  document.getElementById('fridgeDietChips')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-fridge-diet]');
+    if (!chip) return;
+    haptic(6);
+    state.fridgeState.diet = chip.dataset.fridgeDiet;
+    saveState();
+    renderFridgeTab();
+  });
+
+  document.getElementById('fridgeCatTabs')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-fridge-cat]');
+    if (!btn) return;
+    haptic(6);
+    ui.fridgeCategory = btn.dataset.fridgeCat;
+    renderFridgeTab();
+  });
+
+  document.getElementById('fridgeQuickChips')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-fridge-toggle-item]');
+    if (!chip) return;
+    haptic(6);
+    toggleFridgeItem(chip.dataset.fridgeToggleItem);
+  });
+
+  document.getElementById('fridgeCustomForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = document.getElementById('fridgeCustomInput');
+    const val = input.value.trim();
+    if (!val) return;
+    if (!state.fridgeState.selected.includes(val)) {
+      state.fridgeState.selected.push(val);
+      saveState();
+    }
+    input.value = '';
+    renderFridgeTab();
+    showToast(`已加入冰箱現有食材：「${val}」`);
+  });
+
+  document.getElementById('fridgeSelectedList')?.addEventListener('click', (e) => {
+    const rm = e.target.closest('[data-fridge-remove-item]');
+    if (!rm) return;
+    haptic(6);
+    toggleFridgeItem(rm.dataset.fridgeRemoveItem);
+  });
+
+  document.getElementById('fridgeTierChips')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-fridge-tier]');
+    if (!chip) return;
+    haptic(6);
+    ui.fridgeTier = chip.dataset.fridgeTier;
+    renderFridgeTab();
+  });
+
+  document.getElementById('fridgeDemoMeatBtn')?.addEventListener('click', () => {
+    haptic(8);
+    state.fridgeState.diet = 'meat';
+    state.fridgeState.selected = ['雞蛋', '豬肉', '高麗菜', '白飯'];
+    ui.fridgeTier = 'all';
+    saveState();
+    renderFridgeTab();
+    showToast('已帶入宵夜葷食示範食材（雞蛋、豬肉、高麗菜、白飯）');
+  });
+
+  document.getElementById('fridgeDemoVegBtn')?.addEventListener('click', () => {
+    haptic(8);
+    state.fridgeState.diet = 'veg';
+    state.fridgeState.selected = ['豆腐', '杏鮑菇', '高麗菜', '香菇'];
+    ui.fridgeTier = 'all';
+    saveState();
+    renderFridgeTab();
+    showToast('已切換素食清冰箱示範（豆腐、杏鮑菇、高麗菜、香菇）');
+  });
+
+  document.getElementById('fridgeClearAllBtn')?.addEventListener('click', () => {
+    haptic(6);
+    state.fridgeState.selected = [];
+    saveState();
+    renderFridgeTab();
+  });
+
+  document.getElementById('fridgeResultsList')?.addEventListener('click', (e) => {
+    const detail = e.target.closest('[data-open-detail]');
+    if (detail) return openRecipeDetail(detail.dataset.openDetail);
+
+    const cook = e.target.closest('[data-fridge-cook]');
+    if (cook) return logCookedDinner(cook.dataset.fridgeCook, true);
+
+    const pickDay = e.target.closest('[data-open-pick-day]');
+    if (pickDay) return openPickDayModal(pickDay.dataset.openPickDay);
+
+    const buy = e.target.closest('[data-fridge-buy]');
+    if (buy) {
+      const missing = (buy.dataset.missing || '').split('|').filter(Boolean);
+      return addMissingIngredientsToShopping(buy.dataset.fridgeBuy, missing);
+    }
   });
 
   // Add custom recipe
@@ -3158,15 +3851,16 @@ function init() {
   updateNavBadges();
   generateMealCombo(false);
   renderVegPanels();
+  renderFridgeTab();
   refreshWheelPool(true);
   renderWeekly();
   renderShopping();
   renderLibrary();
   renderHistory();
 
-  // Support PWA home-screen shortcut deep-linking (?tab=wheel|weekly|shopping|library)
+  // Support PWA home-screen shortcut deep-linking (?tab=wheel|fridge|weekly|shopping|library)
   const tabParam = new URLSearchParams(window.location.search).get('tab');
-  if (['wheel', 'weekly', 'shopping', 'library'].includes(tabParam)) {
+  if (['wheel', 'fridge', 'weekly', 'shopping', 'library'].includes(tabParam)) {
     switchTab(tabParam, true);
   }
 }

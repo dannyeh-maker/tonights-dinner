@@ -177,6 +177,7 @@ body.phone-preview .mobile-bottom-nav {
 
 body.phone-preview .wheel-layout,
 body.phone-preview .combo-layout,
+body.phone-preview .fridge-layout,
 body.phone-preview .weekly-grid,
 body.phone-preview .recipe-grid,
 body.phone-preview .stats-grid {
@@ -296,9 +297,9 @@ body.phone-preview .sheet-handle {
 .nav-btn {
   border: none;
   background: transparent;
-  padding: 8px 13px;
+  padding: 7px 11px;
   border-radius: 999px;
-  font-size: 0.88rem;
+  font-size: 0.85rem;
   font-weight: 600;
   color: var(--text-muted);
   display: inline-flex;
@@ -1955,7 +1956,7 @@ body.phone-preview .sheet-handle {
 /* Mobile Bottom Nav with Safe Area & Badges */
 .mobile-bottom-nav {
   display: none;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   position: fixed;
   bottom: 0;
   left: 0;
@@ -2199,6 +2200,267 @@ body.phone-preview .sheet-handle {
   border: 1px solid var(--border);
 }
 
+/* Fridge-Clearing & Late-Night Substitution Tab */
+.home-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.fridge-standalone-btn {
+  border: 1.5px solid #9dc9cb;
+  background: linear-gradient(135deg, #e7f6f7, #d6eff0);
+  color: #195b60;
+  font-weight: 700;
+  font-size: 0.9rem;
+  padding: 9px 18px;
+  border-radius: 999px;
+  box-shadow: 0 2px 8px rgba(25, 91, 96, 0.1);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.fridge-standalone-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(25, 91, 96, 0.18);
+}
+
+.fridge-layout {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.fridge-cat-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.fridge-cat-btn {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-muted);
+  padding: 6px 12px;
+  border-radius: 10px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.fridge-cat-btn.active {
+  background: #e6f4f5;
+  border-color: #88c1c4;
+  color: #17565b;
+}
+
+.fridge-quick-chips {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px;
+}
+
+.fridge-custom-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.fridge-custom-form input {
+  flex: 1;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 0.88rem;
+}
+
+.fridge-basket-box {
+  margin-top: 14px;
+  background: #f5f9f9;
+  border: 1px dashed #abcace;
+  border-radius: 12px;
+  padding: 11px 12px;
+}
+
+.fridge-basket-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #1c585d;
+  margin-bottom: 8px;
+}
+
+.fridge-selected-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fridge-sel-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #fff;
+  border: 1px solid #96c3c7;
+  color: #164e52;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.fridge-sel-pill button {
+  border: none;
+  background: transparent;
+  color: #5c8588;
+  font-size: 0.8rem;
+  padding: 0 2px;
+  line-height: 1;
+}
+
+.fridge-stage-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.fridge-results-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fridge-card {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fridge-card.tier-ready {
+  border-color: #9fd3ab;
+  background: #f8fcf8;
+}
+
+.fridge-card.tier-almost {
+  border-color: #ebd09e;
+  background: #fffdf8;
+}
+
+.fridge-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.fridge-card-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.fridge-tier-badge {
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.fridge-tier-badge.ready {
+  background: #dcf4e1;
+  color: #1b652a;
+}
+
+.fridge-tier-badge.sub {
+  background: #dff1f3;
+  color: #165960;
+}
+
+.fridge-tier-badge.almost {
+  background: #fef0d3;
+  color: #8f560d;
+}
+
+.fridge-tier-badge.more {
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+}
+
+.fridge-ing-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.81rem;
+}
+
+.fridge-have-pill {
+  background: #e4f4e7;
+  color: #20602d;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.fridge-miss-pill {
+  background: #fdece6;
+  color: #a14125;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.fridge-skip-note {
+  font-size: 0.8rem;
+  color: #3a6b48;
+  background: #eef7f0;
+  padding: 6px 10px;
+  border-radius: 9px;
+}
+
+.fridge-sub-box {
+  background: #fdf5e4;
+  border: 1px solid #efd9ac;
+  border-radius: 10px;
+  padding: 8px 11px;
+  font-size: 0.81rem;
+  color: #6d4710;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fridge-sub-title {
+  font-weight: 700;
+  color: #834f09;
+}
+
+.fridge-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .app-footer {
   margin-top: 32px;
   padding-top: 16px;
@@ -2242,7 +2504,7 @@ body.phone-preview .sheet-handle {
   text-align: center;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 960px) {
   .desktop-nav,
   .desktop-only-btn {
     display: none;
@@ -2261,6 +2523,7 @@ body.phone-preview .sheet-handle {
   }
   .wheel-layout,
   .combo-layout,
+  .fridge-layout,
   .stats-grid,
   .form-row-3 {
     grid-template-columns: 1fr;
