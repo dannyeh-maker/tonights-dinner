@@ -2082,6 +2082,123 @@ body.phone-preview .sheet-handle {
   color: #9e4f16;
 }
 
+/* Dish Finished Photos (Multi-size: compact thumb + card cover + detail hero) */
+.dish-thumb {
+  width: 54px;
+  height: 54px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  font-size: 1.55rem;
+}
+
+.dish-thumb.sm {
+  width: 46px;
+  height: 46px;
+  border-radius: 10px;
+  font-size: 1.35rem;
+}
+
+.dish-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.recipe-card-cover {
+  width: calc(100% + 32px);
+  margin: -16px -16px 4px;
+  height: 154px;
+  overflow: hidden;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  background: linear-gradient(135deg, #f5ebe0, #eadbc9);
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  position: relative;
+}
+
+.recipe-card-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.25s ease;
+}
+
+.recipe-card:hover .recipe-card-cover img {
+  transform: scale(1.03);
+}
+
+.recipe-card-cover-fallback {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  font-size: 2.8rem;
+}
+
+.detail-hero-photo,
+.result-photo-box {
+  width: 100%;
+  height: 196px;
+  border-radius: 14px;
+  overflow: hidden;
+  margin-bottom: 14px;
+  background: linear-gradient(135deg, #f5ebe0, #eadbc9);
+  border: 1px solid var(--border);
+}
+
+.result-photo-box {
+  height: 176px;
+  margin-top: 8px;
+}
+
+.detail-hero-photo img,
+.result-photo-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.photo-upload-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.photo-file-btn {
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  margin: 0 !important;
+}
+
+.photo-upload-row input[type="url"] {
+  flex: 1;
+}
+
+.photo-preview-wrap {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.photo-preview-wrap img {
+  width: 112px;
+  height: 70px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+
 .app-footer {
   margin-top: 32px;
   padding-top: 16px;

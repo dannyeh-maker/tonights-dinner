@@ -5,7 +5,7 @@ import {
   WEEKDAYS,
 } from './recipes.js';
 
-const APP_VERSION = 'v2.2';
+const APP_VERSION = 'v2.3';
 const STORAGE_KEY = 'tonights_dinner_proto_v1';
 
 const SERVING_PRESETS = {
@@ -168,6 +168,7 @@ const ui = {
   pickDayMode: 'single', // 'single' | 'combo'
   pickRecipeTargetDay: null,
   pickRecipeSlot: 'main', // 'main' | 'breakfast'
+  customPhotoDataUrl: '',
 };
 
 // Helpers
@@ -264,6 +265,78 @@ function getYoutubeRecipeUrl(recipe) {
   }
   const query = `${recipe?.name || ''} 做法 食譜`.trim();
   return `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
+}
+
+function getRecipeImageUrl(recipe) {
+  if (!recipe) return '';
+  if (recipe.imageUrl && String(recipe.imageUrl).trim()) {
+    return String(recipe.imageUrl).trim();
+  }
+  if (!recipe.isCustom && /^r\d+$/.test(recipe.id)) {
+    return `./images/dishes/${recipe.id}.jpg`;
+  }
+  return '';
+}
+
+function renderDishThumb(recipe, cls = 'dish-thumb') {
+  const url = getRecipeImageUrl(recipe);
+  const emoji = escapeHtml(recipe?.emoji || '🍲');
+  if (!url) {
+    return `<div class="${cls}">${emoji}</div>`;
+  }
+  return `
+    <div class="${cls}">
+      <img
+        src="${escapeHtml(url)}"
+        alt="${escapeHtml(recipe?.name || '')}"
+        loading="lazy"
+        decoding="async"
+        data-dish-img="thumb"
+        data-fallback-emoji="${emoji}"
+      />
+    </div>
+  `;
+}
+
+function renderRecipeCardCover(recipe) {
+  const url = getRecipeImageUrl(recipe);
+  const emoji = escapeHtml(recipe?.emoji || '🍲');
+  if (!url) {
+    return `
+      <div class="recipe-card-cover" data-open-detail="${recipe.id}">
+        <div class="recipe-card-cover-fallback">${emoji}</div>
+      </div>
+    `;
+  }
+  return `
+    <div class="recipe-card-cover" data-open-detail="${recipe.id}">
+      <img
+        src="${escapeHtml(url)}"
+        alt="${escapeHtml(recipe.name)}成品照"
+        loading="lazy"
+        decoding="async"
+        data-dish-img="cover"
+        data-fallback-emoji="${emoji}"
+      />
+    </div>
+  `;
+}
+
+function renderDishHero(recipe, cls = 'detail-hero-photo') {
+  const url = getRecipeImageUrl(recipe);
+  if (!url) return '';
+  const emoji = escapeHtml(recipe?.emoji || '🍲');
+  return `
+    <div class="${cls}">
+      <img
+        src="${escapeHtml(url)}"
+        alt="${escapeHtml(recipe.name)}成品照"
+        decoding="async"
+        data-dish-img="hero"
+        data-fallback-emoji="${emoji}"
+      />
+    </div>
+  `;
 }
 
 let toastTimer = null;
@@ -690,7 +763,7 @@ function renderComboDishRow(recipeId, kind, idx) {
   return `
     <div class="combo-dish-row">
       <div class="combo-dish-left" data-open-detail="${r.id}">
-        <div class="combo-dish-emoji">${r.emoji}</div>
+        ${renderDishThumb(r)}
         <div style="min-width:0">
           <div class="combo-dish-name">${escapeHtml(r.name)}</div>
           <div class="tag-row" style="margin-top:4px">
@@ -1002,6 +1075,10 @@ function spinWheel() {
 }
 
 function showWheelWinner(recipe) {
+  const photoWrap = document.getElementById('resPhotoWrap');
+  if (photoWrap) {
+    photoWrap.innerHTML = renderDishHero(recipe, 'result-photo-box');
+  }
   document.getElementById('resEmoji').textContent = recipe.emoji;
   document.getElementById('resName').textContent = recipe.name;
   document.getElementById('resSummary').textContent = recipe.summary || '今晚就輕鬆煮這道！';
@@ -1641,9 +1718,9 @@ function renderLibrary() {
 
       return `
         <article class="recipe-card">
+          ${renderRecipeCardCover(r)}
           <div class="recipe-card-top">
             <div class="recipe-card-title-wrap" data-open-detail="${r.id}">
-              <div class="recipe-emoji-box">${r.emoji}</div>
               <div>
                 <h3>${escapeHtml(r.name)}</h3>
                 <div class="tag-row" style="margin-top:5px">
@@ -1739,7 +1816,7 @@ function renderHistory() {
       return `
         <div class="history-item">
           <div class="history-left" data-open-detail="${r.id}" style="cursor:pointer">
-            <div class="recipe-emoji-box">${r.emoji}</div>
+            ${renderDishThumb(r, 'dish-thumb sm')}
             <div>
               <strong>${escapeHtml(r.name)}</strong>
               <div class="history-date">
@@ -1770,6 +1847,7 @@ function openRecipeDetail(recipeId) {
   const preset = getServingPreset(state.mealSettings.servings);
   const body = document.getElementById('recipeDetailBody');
   body.innerHTML = `
+    ${renderDishHero(r, 'detail-hero-photo')}
     <div class="result-top">
       <div class="result-emoji">${r.emoji}</div>
       <div class="result-meta">
@@ -1921,7 +1999,7 @@ function renderPickRecipeList(query) {
       return `
         <div class="pick-recipe-row">
           <div style="display:flex;align-items:center;gap:10px">
-            <span style="font-size:1.5rem">${r.emoji}</span>
+            ${renderDishThumb(r, 'dish-thumb sm')}
             <div>
               <strong>${escapeHtml(r.name)}</strong>
               <div class="tag-row" style="margin-top:2px">
@@ -1974,10 +2052,52 @@ function addIngredientFormRow(data = { name: '', amount: 1, unit: '份', categor
   container.appendChild(row);
 }
 
+function syncCustomPhotoPreview(url) {
+  const wrap = document.getElementById('rfPhotoPreviewWrap');
+  const img = document.getElementById('rfPhotoPreview');
+  if (!wrap || !img) return;
+  if (url) {
+    img.src = url;
+    wrap.classList.remove('hidden');
+  } else {
+    img.removeAttribute('src');
+    wrap.classList.add('hidden');
+  }
+}
+
+function compressImageFileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('read_failed'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('decode_failed'));
+      img.onload = () => {
+        const targetW = 480;
+        const targetH = 300;
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        const scale = Math.max(targetW / img.width, targetH / img.height);
+        const sw = targetW / scale;
+        const sh = targetH / scale;
+        const sx = (img.width - sw) / 2;
+        const sy = (img.height - sh) / 2;
+        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetW, targetH);
+        resolve(canvas.toDataURL('image/jpeg', 0.78));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 function openCustomRecipeForm(editId = null) {
   const form = document.getElementById('customRecipeForm');
   form.reset();
   document.getElementById('ingredientRows').innerHTML = '';
+  ui.customPhotoDataUrl = '';
 
   if (editId) {
     const r = state.customRecipes.find((x) => x.id === editId);
@@ -1993,6 +2113,14 @@ function openCustomRecipeForm(editId = null) {
     document.getElementById('rfSummary').value = r.summary || '';
     document.getElementById('rfSteps').value = (r.steps || []).join('\n');
     document.getElementById('rfVideoUrl').value = r.videoUrl || '';
+    const existingImg = r.imageUrl || '';
+    if (existingImg.startsWith('data:image/')) {
+      ui.customPhotoDataUrl = existingImg;
+      document.getElementById('rfImageUrl').value = '';
+    } else {
+      document.getElementById('rfImageUrl').value = existingImg;
+    }
+    syncCustomPhotoPreview(existingImg);
     (r.ingredients || []).forEach((ing) => addIngredientFormRow(ing));
   } else {
     document.getElementById('recipeFormTitle').textContent = '新增私房菜';
@@ -2001,6 +2129,8 @@ function openCustomRecipeForm(editId = null) {
     document.getElementById('rfMealType').value = 'main';
     document.getElementById('rfTime').value = 20;
     document.getElementById('rfVideoUrl').value = '';
+    document.getElementById('rfImageUrl').value = '';
+    syncCustomPhotoPreview('');
     addIngredientFormRow({ name: '', amount: 1, unit: '份', category: 'produce' });
     addIngredientFormRow({ name: '', amount: 200, unit: '克', category: 'meat' });
   }
@@ -2046,6 +2176,7 @@ function saveCustomRecipe(e) {
       ? ingredients
       : [{ name: name, amount: 1, unit: '份', category: 'produce' }],
     steps: steps.length ? steps : ['準備食材並依喜好烹調上桌！'],
+    imageUrl: ui.customPhotoDataUrl || document.getElementById('rfImageUrl').value.trim(),
     videoUrl: document.getElementById('rfVideoUrl').value.trim(),
     isCustom: true,
   };
@@ -2664,7 +2795,54 @@ function bindEvents() {
   document.getElementById('addIngRowBtn').addEventListener('click', () => {
     addIngredientFormRow();
   });
+  document.getElementById('rfPhotoFile').addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      ui.customPhotoDataUrl = dataUrl;
+      document.getElementById('rfImageUrl').value = '';
+      syncCustomPhotoPreview(dataUrl);
+    } catch {
+      showToast('照片讀取失敗，請換一張試試');
+    }
+  });
+  document.getElementById('rfImageUrl').addEventListener('input', (e) => {
+    const url = e.target.value.trim();
+    if (url) {
+      ui.customPhotoDataUrl = '';
+      syncCustomPhotoPreview(url);
+    } else if (!ui.customPhotoDataUrl) {
+      syncCustomPhotoPreview('');
+    }
+  });
+  document.getElementById('rfClearPhotoBtn').addEventListener('click', () => {
+    ui.customPhotoDataUrl = '';
+    document.getElementById('rfPhotoFile').value = '';
+    document.getElementById('rfImageUrl').value = '';
+    syncCustomPhotoPreview('');
+  });
   document.getElementById('customRecipeForm').addEventListener('submit', saveCustomRecipe);
+
+  // Graceful fallback if any dish image fails to load
+  document.addEventListener(
+    'error',
+    (e) => {
+      const img = e.target;
+      if (!(img instanceof HTMLImageElement) || !img.dataset.dishImg) return;
+      const emoji = img.dataset.fallbackEmoji || '🍲';
+      const parent = img.parentElement;
+      if (!parent) return;
+      if (img.dataset.dishImg === 'hero') {
+        parent.remove();
+      } else if (img.dataset.dishImg === 'cover') {
+        parent.innerHTML = `<div class="recipe-card-cover-fallback">${emoji}</div>`;
+      } else {
+        parent.textContent = emoji;
+      }
+    },
+    true
+  );
 
   // Modal close handlers
   document.querySelectorAll('[data-close-modal]').forEach((btn) => {

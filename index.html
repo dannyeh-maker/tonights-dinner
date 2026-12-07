@@ -304,6 +304,7 @@
             <!-- Winner Result Spotlight -->
             <div id="wheelResultCard" class="result-spotlight hidden">
               <div class="result-badge">✨ 這一餐就是這道！</div>
+              <div id="resPhotoWrap"></div>
               <div class="result-top">
                 <div class="result-emoji" id="resEmoji">🍅</div>
                 <div class="result-meta">
@@ -450,7 +451,7 @@
             </div>
             <div class="chip-row" id="libraryCuisineChips"></div>
             <div data-veg-slot="library"></div>
-            <div class="muted sm-text" id="libraryCountInfo">共 176 道菜譜</div>
+            <div class="muted sm-text" id="libraryCountInfo">共 210 道菜譜</div>
           </div>
 
           <div id="recipeGrid" class="recipe-grid"></div>
@@ -500,7 +501,7 @@
       </section>
 
       <footer class="app-footer">
-        <span id="appVersionText">今晚煮什麼？ v2.2 · 176 道內建食譜</span>
+        <span id="appVersionText">今晚煮什麼？ v2.3 · 210 道內建食譜</span>
         <span aria-hidden="true">·</span>
         <button id="checkUpdateBtn" class="footer-link-btn" type="button">🔄 檢查更新</button>
       </footer>
@@ -634,6 +635,19 @@
         <div class="field">
           <label for="rfSteps">簡易做法步驟（每行一個步驟）</label>
           <textarea id="rfSteps" rows="4" placeholder="1. 備料切塊&#10;2. 熱鍋炒香&#10;3. 調味起鍋"></textarea>
+        </div>
+
+        <div class="field">
+          <label>料理成品照（選填：可拍照／選手機照片，或貼上圖片網址）</label>
+          <div class="photo-upload-row">
+            <label for="rfPhotoFile" class="secondary-btn sm photo-file-btn">📷 選擇照片</label>
+            <input type="file" id="rfPhotoFile" accept="image/*" class="hidden" />
+            <input type="url" id="rfImageUrl" placeholder="或貼上圖片網址 https://..." />
+          </div>
+          <div id="rfPhotoPreviewWrap" class="photo-preview-wrap hidden">
+            <img id="rfPhotoPreview" alt="料理成品預覽" />
+            <button type="button" id="rfClearPhotoBtn" class="ghost-btn sm">✕ 移除照片</button>
+          </div>
         </div>
 
         <div class="field">
