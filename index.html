@@ -123,6 +123,19 @@
                 </div>
               </div>
 
+              <div class="filter-group staple-filter-group">
+                <label class="filter-label">🍚 今日主食先選（自動避開澱粉撞車與禁忌搭配）</label>
+                <div class="chip-row" id="comboStapleChips">
+                  <button type="button" class="chip active" data-staple="rice">🍚 家裡煮白飯</button>
+                  <button type="button" class="chip" data-staple="noodle">🍜 家裡煮白麵</button>
+                  <button type="button" class="chip" data-staple="dumpling">🥟 吃水餃／鍋貼</button>
+                  <button type="button" class="chip" data-staple="one_dish">🍝 一盤主食搞定</button>
+                </div>
+                <div class="staple-rule-hint" id="comboStapleRuleHint">
+                  ✓ 已煮白飯：自動排除炒飯、義大利麵、烏龍麵、油飯，且不配鴨血糕／米血糕
+                </div>
+              </div>
+
               <div class="filter-group">
                 <label class="filter-label">🍽️ 正餐幾菜幾湯</label>
                 <div class="combo-counters">
@@ -534,7 +547,7 @@
             </div>
             <div class="chip-row" id="libraryCuisineChips"></div>
             <div data-veg-slot="library"></div>
-            <div class="muted sm-text" id="libraryCountInfo">共 210 道菜譜</div>
+            <div class="muted sm-text" id="libraryCountInfo">共 216 道菜譜</div>
           </div>
 
           <div id="recipeGrid" class="recipe-grid"></div>
@@ -584,7 +597,7 @@
       </section>
 
       <footer class="app-footer">
-        <span id="appVersionText">今晚煮什麼？ v2.4 · 210 道內建食譜</span>
+        <span id="appVersionText">今晚煮什麼？ v2.5 · 216 道內建食譜</span>
         <span aria-hidden="true">·</span>
         <button id="checkUpdateBtn" class="footer-link-btn" type="button">🔄 檢查更新</button>
       </footer>
@@ -767,6 +780,16 @@
             <button type="button" class="chip" data-servings="3">3 人</button>
             <button type="button" class="chip" data-servings="4">4 人</button>
             <button type="button" class="chip" data-servings="6">6 人聚餐</button>
+          </div>
+        </div>
+
+        <div class="filter-group staple-filter-group">
+          <label class="filter-label">🍚 本週正餐主食習慣（防澱粉與湯品撞車）</label>
+          <div class="chip-row" id="afStapleChips">
+            <button type="button" class="chip active" data-staple="rice">🍚 配白飯（禁炒飯義麵血糕）</button>
+            <button type="button" class="chip" data-staple="noodle">🍜 配白麵（禁飯麵主食）</button>
+            <button type="button" class="chip" data-staple="dumpling">🥟 配水餃（禁扁食餛飩湯）</button>
+            <button type="button" class="chip" data-staple="one_dish">🍝 一盤主食搞定</button>
           </div>
         </div>
 

@@ -5,7 +5,7 @@ import {
   WEEKDAYS,
 } from './recipes.js';
 
-const APP_VERSION = 'v2.4';
+const APP_VERSION = 'v2.5';
 const STORAGE_KEY = 'tonights_dinner_proto_v1';
 
 const SERVING_PRESETS = {
@@ -23,6 +23,7 @@ function getServingPreset(servings) {
 function defaultMealSettings() {
   return {
     servings: 2,
+    stapleMode: 'rice', // 'rice' | 'noodle' | 'dumpling' | 'one_dish'
     dishCount: 2,
     soupCount: 1,
     includeSide: false,
@@ -495,6 +496,103 @@ function getVegSearchKeywords(recipe) {
   return `素食 蔬食 吃素 ${typeKw} ${alliumKw} ${spicyKw}`;
 }
 
+// ===== Staple Selection & Anti-Clash Rules (v2.5) =====
+const STAPLE_MODES = {
+  rice: {
+    short: '🍚 配白飯',
+    banner: '🍚 今日主食：家裡煮白飯（已自動排除炒飯／義麵等澱粉主菜，且不配鴨血糕／米血糕）',
+    hint: '✓ 已煮白飯：自動排除炒飯、義大利麵、烏龍麵、油飯，且不配鴨血糕／米血糕',
+  },
+  noodle: {
+    short: '🍜 配白麵',
+    banner: '🍜 今日主食：家裡煮白麵（已自動排除炒飯／義麵／油飯等澱粉主食與麵線冬粉湯）',
+    hint: '✓ 已煮白麵：自動排除炒飯、丼飯、油飯、義大利麵、湯麵，並避開麵線／冬粉湯',
+  },
+  dumpling: {
+    short: '🥟 吃水餃',
+    banner: '🥟 今日主食：水餃／鍋貼（已嚴格避開扁食湯／餛飩湯，改配清爽小菜與百搭好湯）',
+    hint: '✓ 吃水餃／鍋貼：自動改配清爽小菜／快炒時蔬＋百搭湯，嚴格避開扁食湯、餛飩湯！',
+  },
+  one_dish: {
+    short: '🍝 一盤搞定',
+    banner: '🍝 今日主食：一盤主食搞定（直接抽炒飯／義麵／丼飯／拌麵，同桌絕不重複雙澱粉）',
+    hint: '✓ 免另外煮飯：直接抽 1 道炒飯／義大利麵／丼飯／拌麵／煎餃，多道時自動搭小菜或配菜',
+  },
+};
+
+function isStarchMainDish(recipe) {
+  const name = recipe?.name || '';
+  if (
+    /(炒飯|拌飯|丼|油飯|米糕|咖哩.*飯|鰻魚飯|義大利麵|筆管麵|烏龍麵|拌麵|湯麵|牛肉麵|麵線|冬粉煲|粉絲煲|雜菜冬粉|炒年糕|水餃|煎餃|鍋貼)/.test(
+      name
+    )
+  ) {
+    return true;
+  }
+  if (recipe?.isCustom) {
+    const ings = (recipe.ingredients || []).map((i) => i.name).join(' ');
+    if (/(義大利麵|筆管麵|烏龍麵|關廟麵|拉麵|麵線|水餃|鍋貼|年糕)/.test(ings)) return true;
+  }
+  return false;
+}
+
+function isBloodRiceCakeDish(recipe) {
+  const name = recipe?.name || '';
+  const text = `${name} ${(recipe?.ingredients || []).map((i) => i.name).join(' ')}`;
+  return /(鴨血糕|豬血糕|米血糕|米血|紫菜糕|糯米腸)/.test(text) || /年糕/.test(name);
+}
+
+function isDumplingDish(recipe) {
+  const text = `${recipe?.name || ''} ${(recipe?.ingredients || []).map((i) => i.name).join(' ')}`;
+  return /(水餃|煎餃|鍋貼)/.test(text);
+}
+
+function isWontonOrDumplingClashSoup(recipe) {
+  const text = `${recipe?.name || ''} ${(recipe?.ingredients || []).map((i) => i.name).join(' ')}`;
+  return /(扁食|餛飩|雲吞|水餃|湯圓|麵線|冬粉|粉絲|烏龍|拉麵|泡麵)/.test(text);
+}
+
+function isNoodleClashSoup(recipe) {
+  const text = `${recipe?.name || ''} ${(recipe?.ingredients || []).map((i) => i.name).join(' ')}`;
+  return /(麵線|冬粉|粉絲|烏龍|拉麵|泡麵)/.test(text);
+}
+
+function isDumplingCompanionDish(recipe) {
+  const mt = getMealType(recipe);
+  if (mt === 'side') return true;
+  if (mt !== 'main') return false;
+  if (isStarchMainDish(recipe) || isBloodRiceCakeDish(recipe)) return false;
+  return (
+    (recipe.time || 20) <= 25 &&
+    /(高麗菜|空心菜|水蓮|絲瓜|苦瓜|花椰菜|時蔬|茄子|四季豆|豆腐|炒蛋|滑蛋|菜脯蛋|烘蛋|玉子燒|杏鮑菇|雙菇)/.test(
+      recipe.name || ''
+    )
+  );
+}
+
+function allowsDishForStaple(recipe, stapleMode) {
+  if (stapleMode === 'rice') {
+    return !isStarchMainDish(recipe) && !isBloodRiceCakeDish(recipe);
+  }
+  if (stapleMode === 'noodle') {
+    return !isStarchMainDish(recipe);
+  }
+  if (stapleMode === 'dumpling') {
+    return isDumplingCompanionDish(recipe);
+  }
+  return true;
+}
+
+function allowsSoupForStaple(recipe, stapleMode, hasDumplingMain = false) {
+  if (stapleMode === 'dumpling' || hasDumplingMain) {
+    return !isWontonOrDumplingClashSoup(recipe);
+  }
+  if (stapleMode === 'noodle' || stapleMode === 'one_dish') {
+    return !isNoodleClashSoup(recipe);
+  }
+  return true;
+}
+
 function pickFromPool(primaryPool, fallbackPool, excludeSet, avoidRecent, dayExclude = null) {
   const filterFresh = (arr) =>
     arr.filter((r) => !excludeSet.has(r.id) && (!avoidRecent || !isRecentlyCooked(r.id)));
@@ -528,27 +626,59 @@ function pickBreakfastRecipe(breakfastCuisine, excludeSet, avoidRecent, dayExclu
   return pickFromPool(preferred, allBreakfasts, excludeSet, avoidRecent, dayExclude);
 }
 
-function pickMainOrBanquetRecipe(cuisines, excludeSet, avoidRecent, dayExclude = null) {
+function pickMainOrBanquetRecipe(
+  cuisines,
+  excludeSet,
+  avoidRecent,
+  dayExclude = null,
+  stapleMode = state.mealSettings.stapleMode || 'rice'
+) {
   const all = getAllRecipes();
+  const dishOk = (r) => allowsDishForStaple(r, stapleMode === 'one_dish' ? 'rice' : stapleMode);
+
   if (isVegMode(cuisines)) {
     const vegMains = all.filter((r) => {
       const mt = getMealType(r);
-      return (mt === 'main' || mt === 'banquet') && passesVegFilters(r);
+      const typeOk =
+        stapleMode === 'dumpling' ? mt === 'side' || mt === 'main' : mt === 'main' || mt === 'banquet';
+      return typeOk && passesVegFilters(r) && dishOk(r);
     });
     return pickFromPool(vegMains, null, excludeSet, avoidRecent, dayExclude);
   }
+
+  if (stapleMode === 'dumpling') {
+    const primaryDump = all.filter(
+      (r) => isDumplingCompanionDish(r) && matchesSelectedCuisines(r, cuisines)
+    );
+    const fallbackDump = all.filter((r) => isDumplingCompanionDish(r));
+    return pickFromPool(primaryDump, fallbackDump, excludeSet, avoidRecent, dayExclude);
+  }
+
   const onlyBanquet = cuisines.length === 1 && cuisines[0] === 'banquet';
   const primaryBase = onlyBanquet
-    ? all.filter((r) => getMealType(r) === 'banquet')
+    ? all.filter((r) => getMealType(r) === 'banquet' && dishOk(r))
     : all.filter((r) => {
         const mt = getMealType(r);
-        return (mt === 'main' || mt === 'banquet') && matchesSelectedCuisines(r, cuisines);
+        return (mt === 'main' || mt === 'banquet') && dishOk(r) && matchesSelectedCuisines(r, cuisines);
       });
   const fallbackBase = all.filter((r) => {
     const mt = getMealType(r);
-    return mt === 'main' || mt === 'banquet';
+    return (mt === 'main' || mt === 'banquet') && dishOk(r);
   });
   return pickFromPool(primaryBase, fallbackBase, excludeSet, avoidRecent, dayExclude);
+}
+
+function pickOneDishStarchRecipe(cuisines, excludeSet, avoidRecent, dayExclude = null) {
+  const all = getAllRecipes().filter((r) => {
+    const mt = getMealType(r);
+    return (mt === 'main' || mt === 'banquet') && isStarchMainDish(r);
+  });
+  if (isVegMode(cuisines)) {
+    const vegStarch = all.filter((r) => passesVegFilters(r));
+    return pickFromPool(vegStarch, null, excludeSet, avoidRecent, dayExclude);
+  }
+  const preferred = all.filter((r) => matchesSelectedCuisines(r, cuisines));
+  return pickFromPool(preferred, all, excludeSet, avoidRecent, dayExclude);
 }
 
 function pickSideRecipe(cuisines, excludeSet, avoidRecent, dayExclude = null) {
@@ -561,8 +691,17 @@ function pickSideRecipe(cuisines, excludeSet, avoidRecent, dayExclude = null) {
   return pickFromPool(preferred, allSides, excludeSet, avoidRecent, dayExclude);
 }
 
-function pickSoupRecipe(cuisines, excludeSet, avoidRecent, dayExclude = null) {
-  const allSoups = getAllRecipes().filter((r) => getMealType(r) === 'soup');
+function pickSoupRecipe(
+  cuisines,
+  excludeSet,
+  avoidRecent,
+  dayExclude = null,
+  stapleMode = state.mealSettings.stapleMode || 'rice',
+  hasDumplingMain = false
+) {
+  const allSoups = getAllRecipes().filter(
+    (r) => getMealType(r) === 'soup' && allowsSoupForStaple(r, stapleMode, hasDumplingMain)
+  );
   if (isVegMode(cuisines)) {
     const vegSoups = allSoups.filter((r) => passesVegFilters(r));
     return pickFromPool(vegSoups, null, excludeSet, avoidRecent, dayExclude);
@@ -642,33 +781,112 @@ function buildDayCombo(settings, weekUsedBreakfast = new Set(), weekUsedDinner =
 
   const localUsed = new Set(weekUsedDinner);
   const dayUsed = new Set();
+  const stapleMode = settings.stapleMode || 'rice';
   const dishTotal = Math.max(1, Number(settings.dishCount) || 2);
-  const wantSide = settings.includeSide && dishTotal >= 2;
-  const mainTarget = wantSide ? dishTotal - 1 : dishTotal;
 
-  for (let i = 0; i < mainTarget; i++) {
-    const pick = pickMainOrBanquetRecipe(settings.cuisines, localUsed, settings.avoidRecent, dayUsed);
-    if (pick) {
-      dayDishes.push(pick.id);
-      localUsed.add(pick.id);
-      dayUsed.add(pick.id);
-      weekUsedDinner.add(pick.id);
+  if (stapleMode === 'one_dish') {
+    // Slot 0: exactly ONE standalone starch main dish (fried rice / pasta / udon / donburi / dumplings)
+    const firstStarch = pickOneDishStarchRecipe(
+      settings.cuisines,
+      localUsed,
+      settings.avoidRecent,
+      dayUsed
+    );
+    if (firstStarch) {
+      dayDishes.push(firstStarch.id);
+      localUsed.add(firstStarch.id);
+      dayUsed.add(firstStarch.id);
+      weekUsedDinner.add(firstStarch.id);
+    }
+    // Any remaining slots: strictly non-starch sides or table dishes (never double starch!)
+    for (let i = 1; i < dishTotal; i++) {
+      const preferSide = i === 1 && settings.includeSide;
+      const comp = preferSide
+        ? pickSideRecipe(settings.cuisines, localUsed, settings.avoidRecent, dayUsed)
+        : pickMainOrBanquetRecipe(
+            settings.cuisines,
+            localUsed,
+            settings.avoidRecent,
+            dayUsed,
+            'rice'
+          );
+      if (comp) {
+        dayDishes.push(comp.id);
+        localUsed.add(comp.id);
+        dayUsed.add(comp.id);
+        weekUsedDinner.add(comp.id);
+      }
+    }
+  } else if (stapleMode === 'dumpling') {
+    // Dumpling meal: start with 1 crisp side dish, then light veg/tofu/egg companions
+    for (let i = 0; i < dishTotal; i++) {
+      const pick =
+        i === 0
+          ? pickSideRecipe(settings.cuisines, localUsed, settings.avoidRecent, dayUsed) ||
+            pickMainOrBanquetRecipe(
+              settings.cuisines,
+              localUsed,
+              settings.avoidRecent,
+              dayUsed,
+              'dumpling'
+            )
+          : pickMainOrBanquetRecipe(
+              settings.cuisines,
+              localUsed,
+              settings.avoidRecent,
+              dayUsed,
+              'dumpling'
+            );
+      if (pick) {
+        dayDishes.push(pick.id);
+        localUsed.add(pick.id);
+        dayUsed.add(pick.id);
+        weekUsedDinner.add(pick.id);
+      }
+    }
+  } else {
+    // 'rice' or 'noodle': strictly non-starch table dishes (and no blood cake for rice)
+    const wantSide = settings.includeSide && dishTotal >= 2;
+    const mainTarget = wantSide ? dishTotal - 1 : dishTotal;
+
+    for (let i = 0; i < mainTarget; i++) {
+      const pick = pickMainOrBanquetRecipe(
+        settings.cuisines,
+        localUsed,
+        settings.avoidRecent,
+        dayUsed,
+        stapleMode
+      );
+      if (pick) {
+        dayDishes.push(pick.id);
+        localUsed.add(pick.id);
+        dayUsed.add(pick.id);
+        weekUsedDinner.add(pick.id);
+      }
+    }
+
+    if (wantSide) {
+      const sidePick = pickSideRecipe(settings.cuisines, localUsed, settings.avoidRecent, dayUsed);
+      if (sidePick) {
+        dayDishes.push(sidePick.id);
+        localUsed.add(sidePick.id);
+        dayUsed.add(sidePick.id);
+        weekUsedDinner.add(sidePick.id);
+      }
     }
   }
 
-  if (wantSide) {
-    const sidePick = pickSideRecipe(settings.cuisines, localUsed, settings.avoidRecent, dayUsed);
-    if (sidePick) {
-      dayDishes.push(sidePick.id);
-      localUsed.add(sidePick.id);
-      dayUsed.add(sidePick.id);
-      weekUsedDinner.add(sidePick.id);
-    }
-  }
-
+  const hasDumplingMain = dayDishes.some((id) => isDumplingDish(getRecipeById(id)));
   const soupTotal = Math.max(0, Number(settings.soupCount) || 0);
   for (let i = 0; i < soupTotal; i++) {
-    const sp = pickSoupRecipe(settings.cuisines, localUsed, settings.avoidRecent, dayUsed);
+    const sp = pickSoupRecipe(
+      settings.cuisines,
+      localUsed,
+      settings.avoidRecent,
+      dayUsed,
+      stapleMode,
+      hasDumplingMain
+    );
     if (sp) {
       daySoups.push(sp.id);
       localUsed.add(sp.id);
@@ -709,21 +927,52 @@ function swapComboSlot(kind, index = 0) {
     return;
   }
 
+  const stapleMode = s.stapleMode || 'rice';
   const exclude = new Set([...ui.currentCombo.dishes, ...ui.currentCombo.soups]);
   if (kind === 'dish') {
     const oldId = ui.currentCombo.dishes[index];
     const oldRecipe = getRecipeById(oldId);
     const isOldSide = oldRecipe && getMealType(oldRecipe) === 'side';
-    const next = isOldSide
-      ? pickSideRecipe(s.cuisines, exclude, s.avoidRecent)
-      : pickMainOrBanquetRecipe(s.cuisines, exclude, s.avoidRecent);
+    let next = null;
+    if (stapleMode === 'one_dish' && index === 0) {
+      next = pickOneDishStarchRecipe(s.cuisines, exclude, s.avoidRecent);
+    } else if (isOldSide) {
+      next = pickSideRecipe(s.cuisines, exclude, s.avoidRecent);
+    } else {
+      next = pickMainOrBanquetRecipe(
+        s.cuisines,
+        exclude,
+        s.avoidRecent,
+        null,
+        stapleMode === 'one_dish' ? 'rice' : stapleMode
+      );
+    }
     if (next) {
       ui.currentCombo.dishes[index] = next.id;
+      // If new dish is dumplings, ensure existing soups don't clash with wonton/bianshi
+      if (isDumplingDish(next)) {
+        ui.currentCombo.soups = ui.currentCombo.soups.map((sid) => {
+          const sr = getRecipeById(sid);
+          if (sr && isWontonOrDumplingClashSoup(sr)) {
+            const safeSp = pickSoupRecipe(s.cuisines, exclude, s.avoidRecent, null, 'dumpling', true);
+            return safeSp ? safeSp.id : sid;
+          }
+          return sid;
+        });
+      }
       renderComboStage();
       showToast(`已單獨替換為「${next.name}」`);
     }
   } else if (kind === 'soup') {
-    const next = pickSoupRecipe(s.cuisines, exclude, s.avoidRecent);
+    const hasDumplingMain = ui.currentCombo.dishes.some((id) => isDumplingDish(getRecipeById(id)));
+    const next = pickSoupRecipe(
+      s.cuisines,
+      exclude,
+      s.avoidRecent,
+      null,
+      stapleMode,
+      hasDumplingMain
+    );
     if (next) {
       ui.currentCombo.soups[index] = next.id;
       renderComboStage();
@@ -736,8 +985,11 @@ function syncComboControlsUI() {
   const s = state.mealSettings;
   const preset = getServingPreset(s.servings);
 
+  const stapleKey = s.stapleMode || 'rice';
+  const stapleMeta = STAPLE_MODES[stapleKey] || STAPLE_MODES.rice;
+
   document.getElementById('comboSummaryBadge').textContent =
-    `${s.servings} 人 · ${s.dishCount} 菜 ${s.soupCount} 湯${s.includeBreakfast ? ' ＋早餐' : ''}`;
+    `${s.servings} 人 · ${stapleMeta.short} · ${s.dishCount} 菜 ${s.soupCount} 湯${s.includeBreakfast ? ' ＋早餐' : ''}`;
   document.getElementById('comboAvoidDaysLabel').textContent = state.avoidDays;
   document.getElementById('comboStageTitle').textContent =
     `為「${preset.label}」配好的菜單（${s.dishCount} 菜 ${s.soupCount} 湯）`;
@@ -745,6 +997,11 @@ function syncComboControlsUI() {
   document.querySelectorAll('#comboServingsChips .chip').forEach((c) => {
     c.classList.toggle('active', Number(c.dataset.servings) === s.servings);
   });
+  document.querySelectorAll('#comboStapleChips .chip').forEach((c) => {
+    c.classList.toggle('active', c.dataset.staple === stapleKey);
+  });
+  const hintEl = document.getElementById('comboStapleRuleHint');
+  if (hintEl) hintEl.textContent = stapleMeta.hint;
   document.querySelectorAll('#comboDishCountChips .chip').forEach((c) => {
     c.classList.toggle('active', Number(c.dataset.dishes) === s.dishCount);
   });
@@ -812,7 +1069,10 @@ function renderComboStage() {
   if (!area) return;
 
   const s = state.mealSettings;
-  const groups = [];
+  const stapleMeta = STAPLE_MODES[s.stapleMode || 'rice'] || STAPLE_MODES.rice;
+  const groups = [
+    `<div class="combo-staple-banner"><span>${escapeHtml(stapleMeta.banner)}</span></div>`,
+  ];
 
   if (s.includeBreakfast && ui.currentCombo.breakfast) {
     groups.push(`
@@ -1187,6 +1447,7 @@ const FRIDGE_CATEGORIES = [
       { label: '吐司／麵包', re: /(吐司|麵包)/ },
       { label: '蛋餅皮／捲餅', re: /(蛋餅皮|餅皮|蔥油餅)/ },
       { label: '蘿蔔糕／年糕', re: /(蘿蔔糕|年糕)/ },
+      { label: '冷凍水餃', re: /(水餃|煎餃|鍋貼)/ },
       { label: '燕麥／小米', re: /(燕麥|小米)/ },
     ],
   },
@@ -1556,10 +1817,14 @@ function renderFridgeTab() {
     return;
   }
 
-  // Candidate pool filtered strictly by 葷 / 素 mode
+  // Candidate pool filtered strictly by 葷 / 素 mode (and dumpling -> no wonton/bianshi soup clash!)
+  const hasFridgeDumpling = activeTokens.some((t) => /(水餃|煎餃|鍋貼)/.test(t));
   const candidates = getAllRecipes().filter((r) => {
-    if (diet === 'veg') return passesVegFilters(r);
-    if (diet === 'meat') return !isVegRecipe(r);
+    if (diet === 'veg' && !passesVegFilters(r)) return false;
+    if (diet === 'meat' && isVegRecipe(r)) return false;
+    if (hasFridgeDumpling && getMealType(r) === 'soup' && isWontonOrDumplingClashSoup(r)) {
+      return false;
+    }
     return true;
   });
 
@@ -1752,19 +2017,36 @@ function removeRecipeFromDay(dayKey, recipeId, slot = 'main') {
 
 function pickSmartRecipeForDay(dayKey) {
   const alreadyThisWeek = new Set(Object.values(state.weeklyPlan).flat());
+  const stapleMode = state.mealSettings.stapleMode || 'rice';
+  const dayExisting = (state.weeklyPlan[dayKey] || []).map((id) => getRecipeById(id)).filter(Boolean);
+  const alreadyHasStarchToday = dayExisting.some((r) => isStarchMainDish(r));
+  if (stapleMode === 'one_dish' && !alreadyHasStarchToday) {
+    return pickOneDishStarchRecipe(
+      state.mealSettings.cuisines,
+      alreadyThisWeek,
+      state.mealSettings.avoidRecent
+    );
+  }
   return pickMainOrBanquetRecipe(
     state.mealSettings.cuisines,
     alreadyThisWeek,
-    state.mealSettings.avoidRecent
+    state.mealSettings.avoidRecent,
+    null,
+    stapleMode === 'one_dish' ? 'rice' : stapleMode
   );
 }
 
 function pickSmartSoupForDay(dayKey) {
   const alreadyThisWeek = new Set(Object.values(state.weeklyPlan).flat());
+  const dayExisting = (state.weeklyPlan[dayKey] || []).map((id) => getRecipeById(id)).filter(Boolean);
+  const hasDumplingToday = dayExisting.some((r) => isDumplingDish(r));
   return pickSoupRecipe(
     state.mealSettings.cuisines,
     alreadyThisWeek,
-    state.mealSettings.avoidRecent
+    state.mealSettings.avoidRecent,
+    null,
+    state.mealSettings.stapleMode || 'rice',
+    hasDumplingToday
   );
 }
 
@@ -1783,6 +2065,9 @@ function syncAutoFillModalUI() {
 
   document.querySelectorAll('#afServingsChips .chip').forEach((c) => {
     c.classList.toggle('active', Number(c.dataset.servings) === s.servings);
+  });
+  document.querySelectorAll('#afStapleChips .chip').forEach((c) => {
+    c.classList.toggle('active', c.dataset.staple === (s.stapleMode || 'rice'));
   });
   document.querySelectorAll('#afDishCountChips .chip').forEach((c) => {
     c.classList.toggle('active', Number(c.dataset.dishes) === s.dishCount);
@@ -2945,6 +3230,15 @@ function bindEvents() {
     generateMealCombo(false);
   });
 
+  document.getElementById('comboStapleChips')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-staple]');
+    if (!chip) return;
+    haptic(6);
+    state.mealSettings.stapleMode = chip.dataset.staple;
+    saveState();
+    generateMealCombo(false);
+  });
+
   document.getElementById('comboDishCountChips').addEventListener('click', (e) => {
     const chip = e.target.closest('.chip');
     if (!chip) return;
@@ -3029,6 +3323,16 @@ function bindEvents() {
     haptic(8);
     applyServingsChoice(Number(chip.dataset.servings));
     syncAutoFillModalUI();
+  });
+
+  document.getElementById('afStapleChips')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-staple]');
+    if (!chip) return;
+    haptic(6);
+    state.mealSettings.stapleMode = chip.dataset.staple;
+    saveState();
+    syncAutoFillModalUI();
+    generateMealCombo(false);
   });
 
   document.getElementById('afDishCountChips').addEventListener('click', (e) => {
