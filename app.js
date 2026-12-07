@@ -5,7 +5,7 @@ import {
   WEEKDAYS,
 } from './recipes.js';
 
-const APP_VERSION = 'v2.1';
+const APP_VERSION = 'v2.2';
 const STORAGE_KEY = 'tonights_dinner_proto_v1';
 
 const SERVING_PRESETS = {
@@ -27,6 +27,9 @@ function defaultMealSettings() {
     soupCount: 1,
     includeSide: false,
     cuisines: [], // empty = all cuisines mixed
+    vegMode: 'ovo-lacto', // 'ovo-lacto' | 'vegan'
+    vegNoAllium: false,
+    vegNoSpicy: false,
     includeBreakfast: true,
     breakfastCuisine: 'all',
     avoidRecent: true,
@@ -353,7 +356,60 @@ function matchesSelectedCuisines(recipe, cuisines) {
   return cuisines.includes(recipe.cuisine);
 }
 
-function pickFromPool(primaryPool, fallbackPool, excludeSet, avoidRecent) {
+// ===== Vegetarian (素食) attributes & strict guards =====
+const EGG_DAIRY_RE = /(蛋|奶|起司|乳酪|優格)/;
+const ALLIUM_RE = /(蒜|蔥|韭|蕗蕎|興渠)/; // 五辛：蔥、蒜、韭、蕗蕎、興渠（洋蔥含「蔥」字）
+const SPICY_RE = /(辣|胡椒|花椒|泡菜)/;
+
+function isVegRecipe(recipe) {
+  return recipe?.cuisine === '素食料理';
+}
+
+function isVegMode(cuisines) {
+  return Array.isArray(cuisines) && cuisines.includes('素食料理');
+}
+
+function getVegAttrs(recipe) {
+  const names = (recipe?.ingredients || []).map((i) => i.name).join(' ');
+  return {
+    vegType: recipe?.vegType || (EGG_DAIRY_RE.test(names) ? 'ovo-lacto' : 'vegan'),
+    hasAllium: ALLIUM_RE.test(names),
+    spicy: SPICY_RE.test(names),
+  };
+}
+
+function passesVegFilters(recipe, s = state.mealSettings) {
+  if (!isVegRecipe(recipe)) return false;
+  const a = getVegAttrs(recipe);
+  if (s.vegMode === 'vegan' && a.vegType !== 'vegan') return false;
+  if (s.vegNoAllium && a.hasAllium) return false;
+  if (s.vegNoSpicy && a.spicy) return false;
+  return true;
+}
+
+function renderVegBadges(recipe) {
+  if (!isVegRecipe(recipe)) return '';
+  const a = getVegAttrs(recipe);
+  const typeBadge =
+    a.vegType === 'vegan'
+      ? '<span class="tag vegan">🌱 純素</span>'
+      : '<span class="tag ovolacto">🥚 蛋奶素</span>';
+  const alliumBadge = a.hasAllium
+    ? '<span class="tag allium">🧄 含五辛</span>'
+    : '<span class="tag noallium">🌿 無五辛</span>';
+  return `${typeBadge}${alliumBadge}`;
+}
+
+function getVegSearchKeywords(recipe) {
+  if (!isVegRecipe(recipe)) return '';
+  const a = getVegAttrs(recipe);
+  const typeKw = a.vegType === 'vegan' ? '純素 全素 植物性' : '蛋奶素 奶蛋素';
+  const alliumKw = a.hasAllium ? '含五辛 五辛素' : '無五辛 不含五辛';
+  const spicyKw = a.spicy ? '辣 辛辣' : '不辣 清淡';
+  return `素食 蔬食 吃素 ${typeKw} ${alliumKw} ${spicyKw}`;
+}
+
+function pickFromPool(primaryPool, fallbackPool, excludeSet, avoidRecent, dayExclude = null) {
   const filterFresh = (arr) =>
     arr.filter((r) => !excludeSet.has(r.id) && (!avoidRecent || !isRecentlyCooked(r.id)));
   const filterNonDup = (arr) => arr.filter((r) => !excludeSet.has(r.id));
@@ -362,22 +418,39 @@ function pickFromPool(primaryPool, fallbackPool, excludeSet, avoidRecent) {
   if (!candidates.length) candidates = filterNonDup(primaryPool);
   if (!candidates.length && fallbackPool) candidates = filterFresh(fallbackPool);
   if (!candidates.length && fallbackPool) candidates = filterNonDup(fallbackPool);
+  // Last resort (e.g. small vegan pools over 7 days): allow weekly repeats, never same-day duplicates
+  if (!candidates.length && dayExclude) {
+    candidates = primaryPool.filter((r) => !dayExclude.has(r.id));
+  }
   if (!candidates.length) return null;
 
   return candidates[Math.floor(Math.random() * candidates.length)];
 }
 
-function pickBreakfastRecipe(breakfastCuisine, excludeSet, avoidRecent) {
+function pickBreakfastRecipe(breakfastCuisine, excludeSet, avoidRecent, dayExclude = new Set()) {
   const allBreakfasts = getAllRecipes().filter((r) => getMealType(r) === 'breakfast');
+  const vegForced = breakfastCuisine === '素食料理' || isVegMode(state.mealSettings.cuisines);
+  if (vegForced) {
+    // Strict guard: never fall back to non-vegetarian breakfasts
+    const vegPool = allBreakfasts.filter((r) => passesVegFilters(r));
+    return pickFromPool(vegPool, null, excludeSet, avoidRecent, dayExclude);
+  }
   const preferred =
     breakfastCuisine && breakfastCuisine !== 'all'
       ? allBreakfasts.filter((r) => r.cuisine === breakfastCuisine)
       : allBreakfasts;
-  return pickFromPool(preferred, allBreakfasts, excludeSet, avoidRecent);
+  return pickFromPool(preferred, allBreakfasts, excludeSet, avoidRecent, dayExclude);
 }
 
-function pickMainOrBanquetRecipe(cuisines, excludeSet, avoidRecent) {
+function pickMainOrBanquetRecipe(cuisines, excludeSet, avoidRecent, dayExclude = null) {
   const all = getAllRecipes();
+  if (isVegMode(cuisines)) {
+    const vegMains = all.filter((r) => {
+      const mt = getMealType(r);
+      return (mt === 'main' || mt === 'banquet') && passesVegFilters(r);
+    });
+    return pickFromPool(vegMains, null, excludeSet, avoidRecent, dayExclude);
+  }
   const onlyBanquet = cuisines.length === 1 && cuisines[0] === 'banquet';
   const primaryBase = onlyBanquet
     ? all.filter((r) => getMealType(r) === 'banquet')
@@ -389,19 +462,77 @@ function pickMainOrBanquetRecipe(cuisines, excludeSet, avoidRecent) {
     const mt = getMealType(r);
     return mt === 'main' || mt === 'banquet';
   });
-  return pickFromPool(primaryBase, fallbackBase, excludeSet, avoidRecent);
+  return pickFromPool(primaryBase, fallbackBase, excludeSet, avoidRecent, dayExclude);
 }
 
-function pickSideRecipe(cuisines, excludeSet, avoidRecent) {
+function pickSideRecipe(cuisines, excludeSet, avoidRecent, dayExclude = null) {
   const allSides = getAllRecipes().filter((r) => getMealType(r) === 'side');
+  if (isVegMode(cuisines)) {
+    const vegSides = allSides.filter((r) => passesVegFilters(r));
+    return pickFromPool(vegSides, null, excludeSet, avoidRecent, dayExclude);
+  }
   const preferred = allSides.filter((r) => matchesSelectedCuisines(r, cuisines));
-  return pickFromPool(preferred, allSides, excludeSet, avoidRecent);
+  return pickFromPool(preferred, allSides, excludeSet, avoidRecent, dayExclude);
 }
 
-function pickSoupRecipe(cuisines, excludeSet, avoidRecent) {
+function pickSoupRecipe(cuisines, excludeSet, avoidRecent, dayExclude = null) {
   const allSoups = getAllRecipes().filter((r) => getMealType(r) === 'soup');
+  if (isVegMode(cuisines)) {
+    const vegSoups = allSoups.filter((r) => passesVegFilters(r));
+    return pickFromPool(vegSoups, null, excludeSet, avoidRecent, dayExclude);
+  }
   const preferred = allSoups.filter((r) => matchesSelectedCuisines(r, cuisines));
-  return pickFromPool(preferred, allSoups, excludeSet, avoidRecent);
+  return pickFromPool(preferred, allSoups, excludeSet, avoidRecent, dayExclude);
+}
+
+function vegPanelHtml() {
+  const s = state.mealSettings;
+  const pool = getAllRecipes().filter((r) => passesVegFilters(r));
+  const count = (kind) =>
+    pool.filter((r) => {
+      const m = getMealType(r);
+      return kind === 'main' ? m === 'main' || m === 'banquet' : m === kind;
+    }).length;
+  return `
+    <div class="veg-panel">
+      <div class="veg-panel-head">🥬 素食細項設定 <span class="veg-lock">已鎖定只配素食</span></div>
+      <div class="chip-row compact">
+        <button type="button" class="chip ${s.vegMode !== 'vegan' ? 'active' : ''}" data-veg-mode="ovo-lacto">🥚 蛋奶素（可吃蛋奶）</button>
+        <button type="button" class="chip ${s.vegMode === 'vegan' ? 'active' : ''}" data-veg-mode="vegan">🌱 純素／全素（不含蛋奶）</button>
+      </div>
+      <div class="chip-row compact">
+        <button type="button" class="chip ${s.vegNoAllium ? 'active' : ''}" data-veg-toggle="vegNoAllium">🚫 忌五辛（蔥蒜韭洋蔥）</button>
+        <button type="button" class="chip ${s.vegNoSpicy ? 'active' : ''}" data-veg-toggle="vegNoSpicy">🌶️ 不吃辣／辛香料</button>
+      </div>
+      <div class="veg-panel-count">
+        符合條件：主菜 ${count('main')}・小菜 ${count('side')}・煲湯 ${count('soup')}・早餐 ${count('breakfast')} 道
+      </div>
+    </div>
+  `;
+}
+
+function renderVegPanels() {
+  const s = state.mealSettings;
+  const comboVeg = isVegMode(s.cuisines) || s.breakfastCuisine === '素食料理';
+  const visibility = {
+    combo: comboVeg,
+    autofill: comboVeg,
+    wheel: ui.wheelFilters.cuisine === '素食料理',
+    library: ui.libraryFilters.cuisine === '素食料理',
+  };
+  const html = vegPanelHtml();
+  document.querySelectorAll('[data-veg-slot]').forEach((slot) => {
+    slot.innerHTML = visibility[slot.dataset.vegSlot] ? html : '';
+  });
+}
+
+function onVegSettingsChanged() {
+  saveState();
+  renderVegPanels();
+  const s = state.mealSettings;
+  if (isVegMode(s.cuisines) || s.breakfastCuisine === '素食料理') generateMealCombo(false);
+  if (ui.wheelFilters.cuisine === '素食料理') refreshWheelPool(true);
+  if (ui.libraryFilters.cuisine === '素食料理') renderLibrary();
 }
 
 function buildDayCombo(settings, weekUsedBreakfast = new Set(), weekUsedDinner = new Set()) {
@@ -422,34 +553,38 @@ function buildDayCombo(settings, weekUsedBreakfast = new Set(), weekUsedDinner =
   }
 
   const localUsed = new Set(weekUsedDinner);
+  const dayUsed = new Set();
   const dishTotal = Math.max(1, Number(settings.dishCount) || 2);
   const wantSide = settings.includeSide && dishTotal >= 2;
   const mainTarget = wantSide ? dishTotal - 1 : dishTotal;
 
   for (let i = 0; i < mainTarget; i++) {
-    const pick = pickMainOrBanquetRecipe(settings.cuisines, localUsed, settings.avoidRecent);
+    const pick = pickMainOrBanquetRecipe(settings.cuisines, localUsed, settings.avoidRecent, dayUsed);
     if (pick) {
       dayDishes.push(pick.id);
       localUsed.add(pick.id);
+      dayUsed.add(pick.id);
       weekUsedDinner.add(pick.id);
     }
   }
 
   if (wantSide) {
-    const sidePick = pickSideRecipe(settings.cuisines, localUsed, settings.avoidRecent);
+    const sidePick = pickSideRecipe(settings.cuisines, localUsed, settings.avoidRecent, dayUsed);
     if (sidePick) {
       dayDishes.push(sidePick.id);
       localUsed.add(sidePick.id);
+      dayUsed.add(sidePick.id);
       weekUsedDinner.add(sidePick.id);
     }
   }
 
   const soupTotal = Math.max(0, Number(settings.soupCount) || 0);
   for (let i = 0; i < soupTotal; i++) {
-    const sp = pickSoupRecipe(settings.cuisines, localUsed, settings.avoidRecent);
+    const sp = pickSoupRecipe(settings.cuisines, localUsed, settings.avoidRecent, dayUsed);
     if (sp) {
       daySoups.push(sp.id);
       localUsed.add(sp.id);
+      dayUsed.add(sp.id);
       weekUsedDinner.add(sp.id);
     }
   }
@@ -546,6 +681,7 @@ function syncComboControlsUI() {
   document
     .getElementById('comboBreakfastCuisineWrap')
     .classList.toggle('hidden', !s.includeBreakfast);
+  renderVegPanels();
 }
 
 function renderComboDishRow(recipeId, kind, idx) {
@@ -560,6 +696,7 @@ function renderComboDishRow(recipeId, kind, idx) {
           <div class="tag-row" style="margin-top:4px">
             ${renderMealBadge(r)}
             <span class="tag cuisine">${escapeHtml(r.cuisine)}</span>
+            ${renderVegBadges(r)}
             <span class="tag">⏱️ ${r.time} 分</span>
             <span class="tag">${escapeHtml(r.difficulty)}</span>
           </div>
@@ -682,7 +819,13 @@ function getFilteredWheelCandidates() {
     if (f.time === '15' && r.time > 15) return false;
     if (f.time === '25' && r.time > 25) return false;
     if (f.time === 'slow' && r.time <= 25) return false;
-    if (f.cuisine !== 'all' && r.cuisine !== f.cuisine) return false;
+    if (f.cuisine !== 'all') {
+      if (f.cuisine === '素食料理') {
+        if (!passesVegFilters(r)) return false;
+      } else if (r.cuisine !== f.cuisine) {
+        return false;
+      }
+    }
     if (f.difficulty !== 'all' && r.difficulty !== f.difficulty) return false;
     if (f.avoidRecent && isRecentlyCooked(r.id)) return false;
     if (f.favoritesOnly && !isFavorite(r.id)) return false;
@@ -867,6 +1010,7 @@ function showWheelWinner(recipe) {
   tagsEl.innerHTML = `
     ${renderMealBadge(recipe)}
     <span class="tag cuisine">${escapeHtml(recipe.cuisine)}</span>
+    ${renderVegBadges(recipe)}
     <span class="tag">⏱️ ${recipe.time} 分鐘</span>
     <span class="tag">${escapeHtml(recipe.difficulty)}</span>
     ${isFavorite(recipe.id) ? '<span class="tag recent">❤️ 我的收藏</span>' : ''}
@@ -997,6 +1141,7 @@ function syncAutoFillModalUI() {
   document
     .getElementById('afBreakfastCuisineWrap')
     .classList.toggle('hidden', !s.includeBreakfast);
+  renderVegPanels();
 }
 
 function openAutoFillWeekModal() {
@@ -1430,7 +1575,13 @@ function renderLibrary() {
     if (f.scope === 'favorites' && !isFavorite(r.id)) return false;
     if (f.scope === 'custom' && !r.isCustom) return false;
     if (f.scope === 'fresh' && isRecentlyCooked(r.id)) return false;
-    if (f.cuisine !== 'all' && r.cuisine !== f.cuisine) return false;
+    if (f.cuisine !== 'all') {
+      if (f.cuisine === '素食料理') {
+        if (!passesVegFilters(r)) return false;
+      } else if (r.cuisine !== f.cuisine) {
+        return false;
+      }
+    }
     if (q) {
       const mt = getMealType(r);
       const mealKeywords =
@@ -1447,6 +1598,7 @@ function renderLibrary() {
         r.name,
         r.cuisine,
         mealKeywords,
+        getVegSearchKeywords(r),
         r.summary || '',
         ...r.ingredients.map((i) => i.name),
       ]
@@ -1497,6 +1649,7 @@ function renderLibrary() {
                 <div class="tag-row" style="margin-top:5px">
                   ${renderMealBadge(r)}
                   <span class="tag cuisine">${escapeHtml(r.cuisine)}</span>
+                  ${renderVegBadges(r)}
                   <span class="tag">⏱️ ${r.time} 分</span>
                   ${r.isCustom ? '<span class="tag custom">私房菜</span>' : ''}
                 </div>
@@ -1624,6 +1777,7 @@ function openRecipeDetail(recipeId) {
         <div class="tag-row">
           ${renderMealBadge(r)}
           <span class="tag cuisine">${escapeHtml(r.cuisine)}</span>
+          ${renderVegBadges(r)}
           <span class="tag">⏱️ ${r.time} 分鐘</span>
           <span class="tag">${escapeHtml(r.difficulty)}</span>
           ${lastDays !== null ? `<span class="tag recent">${formatDaysAgo(lastDays)}</span>` : ''}
@@ -1751,6 +1905,7 @@ function renderPickRecipeList(query) {
       r.name.toLowerCase().includes(q) ||
       r.cuisine.toLowerCase().includes(q) ||
       mealHint.includes(q) ||
+      getVegSearchKeywords(r).toLowerCase().includes(q) ||
       r.ingredients.some((i) => i.name.toLowerCase().includes(q))
     );
   });
@@ -1772,6 +1927,7 @@ function renderPickRecipeList(query) {
               <div class="tag-row" style="margin-top:2px">
                 ${renderMealBadge(r)}
                 <span class="tag cuisine">${escapeHtml(r.cuisine)}</span>
+                ${renderVegBadges(r)}
                 <span class="tag">${r.time} 分</span>
                 ${
                   daysAgo !== null && daysAgo < state.avoidDays
@@ -2027,13 +2183,36 @@ function bindEvents() {
   function toggleMultiCuisine(val) {
     if (val === 'all') {
       state.mealSettings.cuisines = [];
+    } else if (val === '素食料理') {
+      state.mealSettings.cuisines = state.mealSettings.cuisines.includes('素食料理')
+        ? []
+        : ['素食料理'];
     } else {
+      state.mealSettings.cuisines = state.mealSettings.cuisines.filter((c) => c !== '素食料理');
       const idx = state.mealSettings.cuisines.indexOf(val);
       if (idx >= 0) state.mealSettings.cuisines.splice(idx, 1);
       else state.mealSettings.cuisines.push(val);
     }
     saveState();
   }
+
+  // Delegated vegetarian sub-option buttons across all tabs & modals
+  document.addEventListener('click', (e) => {
+    const modeBtn = e.target.closest('[data-veg-mode]');
+    if (modeBtn) {
+      haptic(6);
+      state.mealSettings.vegMode = modeBtn.dataset.vegMode;
+      onVegSettingsChanged();
+      return;
+    }
+    const toggleBtn = e.target.closest('[data-veg-toggle]');
+    if (toggleBtn) {
+      haptic(6);
+      const key = toggleBtn.dataset.vegToggle;
+      state.mealSettings[key] = !state.mealSettings[key];
+      onVegSettingsChanged();
+    }
+  });
 
   // Combo Composer controls
   document.getElementById('comboServingsChips').addEventListener('click', (e) => {
@@ -2218,6 +2397,7 @@ function bindEvents() {
     e.currentTarget.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
     chip.classList.add('active');
     ui.wheelFilters.cuisine = chip.dataset.value;
+    renderVegPanels();
     refreshWheelPool(false);
   });
 
@@ -2433,6 +2613,7 @@ function bindEvents() {
     e.currentTarget.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
     chip.classList.add('active');
     ui.libraryFilters.cuisine = chip.dataset.value;
+    renderVegPanels();
     renderLibrary();
   });
 
@@ -2798,6 +2979,7 @@ function init() {
   initPWA();
   updateNavBadges();
   generateMealCombo(false);
+  renderVegPanels();
   refreshWheelPool(true);
   renderWeekly();
   renderShopping();

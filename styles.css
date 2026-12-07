@@ -2024,6 +2024,64 @@ body.phone-preview .sheet-handle {
 }
 
 /* Toast */
+/* Vegetarian Sub-options Panel & Badges */
+.veg-panel {
+  background: #f1f8f2;
+  border: 1px solid #c5e0ca;
+  border-radius: 12px;
+  padding: 12px;
+  margin-top: 8px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.veg-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #2c5e36;
+}
+
+.veg-lock {
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: #d8f0dc;
+  color: #21522b;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.veg-panel-count {
+  font-size: 0.78rem;
+  color: #3f6e49;
+  font-weight: 500;
+}
+
+.tag.vegan {
+  background: #e3f5e6;
+  color: #1f642c;
+}
+
+.tag.ovolacto {
+  background: #f6f1dc;
+  color: #7c5c12;
+}
+
+.tag.noallium {
+  background: #e4f3f0;
+  color: #1d6459;
+}
+
+.tag.allium {
+  background: #fdf0e4;
+  color: #9e4f16;
+}
+
 .app-footer {
   margin-top: 32px;
   padding-top: 16px;

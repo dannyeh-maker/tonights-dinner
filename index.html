@@ -143,6 +143,7 @@
                 <label class="filter-label">🍜 搭配菜系（可多選，不選代表全部混搭）</label>
                 <div class="chip-row" id="comboCuisineChips"></div>
               </div>
+              <div data-veg-slot="combo"></div>
 
               <div class="toggle-stack">
                 <label class="toggle-row">
@@ -171,6 +172,7 @@
                     <button class="chip" data-value="韓式下飯">韓式</button>
                     <button class="chip" data-value="日式清爽">日式</button>
                     <button class="chip" data-value="西式義麵">西式</button>
+                    <button class="chip" data-value="素食料理">素食</button>
                   </div>
                 </div>
 
@@ -241,6 +243,7 @@
               <label class="filter-label">🍜 口味風格</label>
               <div class="chip-row" id="wheelCuisineChips"></div>
             </div>
+            <div data-veg-slot="wheel"></div>
 
             <div class="filter-group">
               <label class="filter-label">👨‍🍳 料理難度</label>
@@ -446,7 +449,8 @@
               <button class="chip" data-scope="fresh">✨ 近期沒吃過</button>
             </div>
             <div class="chip-row" id="libraryCuisineChips"></div>
-            <div class="muted sm-text" id="libraryCountInfo">共 150 道菜譜</div>
+            <div data-veg-slot="library"></div>
+            <div class="muted sm-text" id="libraryCountInfo">共 176 道菜譜</div>
           </div>
 
           <div id="recipeGrid" class="recipe-grid"></div>
@@ -496,7 +500,7 @@
       </section>
 
       <footer class="app-footer">
-        <span id="appVersionText">今晚煮什麼？ v2.1 · 150 道內建食譜</span>
+        <span id="appVersionText">今晚煮什麼？ v2.2 · 176 道內建食譜</span>
         <span aria-hidden="true">·</span>
         <button id="checkUpdateBtn" class="footer-link-btn" type="button">🔄 檢查更新</button>
       </footer>
@@ -693,6 +697,7 @@
           <label class="filter-label">🍜 正餐菜系（可多選，不選為全部混搭）</label>
           <div class="chip-row" id="afCuisineChips"></div>
         </div>
+        <div data-veg-slot="autofill"></div>
 
         <div class="toggle-stack">
           <label class="toggle-row">
@@ -721,6 +726,7 @@
               <button type="button" class="chip" data-value="韓式下飯">韓式</button>
               <button type="button" class="chip" data-value="日式清爽">日式</button>
               <button type="button" class="chip" data-value="西式義麵">西式</button>
+              <button type="button" class="chip" data-value="素食料理">素食</button>
             </div>
           </div>
 
