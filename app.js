@@ -5,7 +5,7 @@ import {
   WEEKDAYS,
 } from './recipes.js';
 
-const APP_VERSION = 'v2.5';
+const APP_VERSION = 'v2.6';
 const STORAGE_KEY = 'tonights_dinner_proto_v1';
 
 const SERVING_PRESETS = {
@@ -105,6 +105,10 @@ function createInitialState() {
       diet: 'all', // 'all' | 'meat' | 'veg'
       selected: ['雞蛋', '番茄', '高麗菜', '白飯'],
     },
+    familyAvoid: {
+      presets: [], // array of preset keys e.g. ['beef', 'bitter_melon']
+      custom: [], // array of custom keywords e.g. ['香菜', '秋葵']
+    },
   };
 }
 
@@ -134,6 +138,10 @@ function loadState() {
         selected: Array.isArray(parsed.fridgeState?.selected)
           ? parsed.fridgeState.selected
           : ['雞蛋', '番茄', '高麗菜', '白飯'],
+      },
+      familyAvoid: {
+        presets: Array.isArray(parsed.familyAvoid?.presets) ? parsed.familyAvoid.presets : [],
+        custom: Array.isArray(parsed.familyAvoid?.custom) ? parsed.familyAvoid.custom : [],
       },
     };
   } catch {
@@ -496,6 +504,135 @@ function getVegSearchKeywords(recipe) {
   return `素食 蔬食 吃素 ${typeKw} ${alliumKw} ${spicyKw}`;
 }
 
+// ===== Global Family Food Avoidance / Allergy Blacklist (v2.6) =====
+const FAMILY_AVOID_PRESETS = [
+  { key: 'beef', label: '🐄 不吃牛', short: '不吃牛', re: /(牛肉|牛五花|牛肋|牛腱|牛丼|雪濃牛)/ },
+  { key: 'crustacean', label: '🦐 不吃蝦蟹（甲殼）', short: '蝦蟹', re: /(白蝦|草蝦|大蝦|蝦仁|櫻花蝦|醉蝦|蝦球|鮮蝦|螃蟹|蟹)/ },
+  { key: 'shellfish', label: '🦪 不吃貝類中卷（蛤蜊鮮蚵）', short: '蛤蜊鮮蚵', re: /(蛤蜊|鮮蚵|蚵仔|中卷|透抽|干貝|烏魚子)/ },
+  { key: 'fish', label: '🐟 不吃魚', short: '不吃魚', re: /(鮭魚|鱈魚|鯖魚|鱸魚|黃金魚|黃魚|魚片|吻仔魚|小魚乾|鮪魚|魚板)/ },
+  { key: 'offal', label: '🐷 不吃內臟／血糕', short: '內臟血糕', re: /(大腸|豬肝|腰花|豬肚|豬血|鴨血)/ },
+  { key: 'spicy', label: '🌶️ 不吃辣', short: '不吃辣', re: /(辣|麻婆|泡菜|剁椒|宮保|紅油)/ },
+  { key: 'bitter_melon', label: '🥒 不吃苦瓜', short: '苦瓜', re: /苦瓜/ },
+  { key: 'eggplant', label: '🍆 不吃茄子', short: '茄子', re: /茄子/ },
+  { key: 'bell_pepper', label: '🫑 不吃青椒／彩椒', short: '青椒彩椒', re: /(青椒|彩椒|甜椒)/ },
+  { key: 'taro', label: '🍠 不吃芋頭', short: '芋頭', re: /芋頭/ },
+  { key: 'nuts', label: '🥜 堅果花生過敏', short: '堅果花生', re: /(花生|腰果|核桃|松子|胡麻|芝麻醬)/ },
+];
+
+const FAMILY_AVOID_MAP = new Map(FAMILY_AVOID_PRESETS.map((p) => [p.key, p]));
+
+function passesFamilyAvoid(recipe) {
+  const fa = state.familyAvoid;
+  if (!fa) return true;
+  const presets = fa.presets || [];
+  const custom = fa.custom || [];
+  if (!presets.length && !custom.length) return true;
+
+  const text = `${recipe?.name || ''} ${(recipe?.ingredients || []).map((i) => i.name).join(' ')}`;
+  for (const key of presets) {
+    const p = FAMILY_AVOID_MAP.get(key);
+    if (p && p.re.test(text)) return false;
+  }
+  for (const word of custom) {
+    const clean = String(word || '').trim();
+    if (clean && text.toLowerCase().includes(clean.toLowerCase())) return false;
+  }
+  return true;
+}
+
+function getActiveAvoidLabels() {
+  const fa = state.familyAvoid || { presets: [], custom: [] };
+  const labels = [];
+  (fa.presets || []).forEach((k) => {
+    const p = FAMILY_AVOID_MAP.get(k);
+    if (p) labels.push(p.short);
+  });
+  (fa.custom || []).forEach((w) => {
+    if (w) labels.push(w);
+  });
+  return labels;
+}
+
+function renderAvoidBars() {
+  const labels = getActiveAvoidLabels();
+  const isEmpty = labels.length === 0;
+  const html = isEmpty
+    ? `
+      <div class="avoid-bar is-empty">
+        <div class="avoid-bar-left">
+          <span class="avoid-bar-title">🚫 家庭固定忌口：未設定</span>
+          <span class="muted sm-text">（可設定不吃牛、海鮮過敏、苦瓜、茄子…）</span>
+        </div>
+        <button type="button" class="avoid-open-btn" data-open-avoid="1">⚙️ 設定忌口</button>
+      </div>
+    `
+    : `
+      <div class="avoid-bar">
+        <div class="avoid-bar-left">
+          <span class="avoid-bar-title">🚫 已自動避開：</span>
+          ${labels.map((l) => `<span class="avoid-pill">${escapeHtml(l)}</span>`).join('')}
+        </div>
+        <button type="button" class="avoid-open-btn" data-open-avoid="1">⚙️ 修改 (${labels.length})</button>
+      </div>
+    `;
+  document.querySelectorAll('[data-avoid-slot]').forEach((slot) => {
+    slot.innerHTML = html;
+  });
+}
+
+function renderAvoidModal() {
+  const fa = state.familyAvoid || { presets: [], custom: [] };
+  const presetEl = document.getElementById('avoidPresetChips');
+  if (presetEl) {
+    presetEl.innerHTML = FAMILY_AVOID_PRESETS.map(
+      (p) =>
+        `<button type="button" class="chip ${fa.presets.includes(p.key) ? 'active' : ''}" data-avoid-preset="${p.key}">${p.label}</button>`
+    ).join('');
+  }
+
+  const customEl = document.getElementById('customAvoidList');
+  if (customEl) {
+    customEl.innerHTML = (fa.custom || []).length
+      ? fa.custom
+          .map(
+            (w) => `
+            <span class="fridge-sel-pill">
+              <span>🚫 ${escapeHtml(w)}</span>
+              <button type="button" data-remove-custom-avoid="${escapeHtml(w)}" aria-label="移除${escapeHtml(w)}">✕</button>
+            </span>
+          `
+          )
+          .join('')
+      : `<span class="muted sm-text">尚無自訂忌口字詞</span>`;
+  }
+
+  const impactEl = document.getElementById('avoidImpactSummary');
+  if (impactEl) {
+    const all = getAllRecipes();
+    const blocked = all.filter((r) => !passesFamilyAvoid(r)).length;
+    const labels = getActiveAvoidLabels();
+    impactEl.textContent =
+      labels.length === 0
+        ? `目前尚未設定任何家庭忌口（全站 ${all.length} 道料理皆可推薦）`
+        : `已啟用 ${labels.length} 項忌口條件，全站自動幫你過濾掉 ${blocked} 道含忌口食材的料理（剩餘 ${all.length - blocked} 道安全推薦）`;
+  }
+}
+
+function onFamilyAvoidChanged() {
+  saveState();
+  renderAvoidBars();
+  renderAvoidModal();
+  generateMealCombo(false);
+  refreshWheelPool(true);
+  renderFridgeTab();
+  renderLibrary();
+}
+
+function openAvoidFoodModal() {
+  renderAvoidModal();
+  openModal('avoidFoodModal');
+}
+
 // ===== Staple Selection & Anti-Clash Rules (v2.5) =====
 const STAPLE_MODES = {
   rice: {
@@ -612,7 +749,9 @@ function pickFromPool(primaryPool, fallbackPool, excludeSet, avoidRecent, dayExc
 }
 
 function pickBreakfastRecipe(breakfastCuisine, excludeSet, avoidRecent, dayExclude = new Set()) {
-  const allBreakfasts = getAllRecipes().filter((r) => getMealType(r) === 'breakfast');
+  const allBreakfasts = getAllRecipes().filter(
+    (r) => getMealType(r) === 'breakfast' && passesFamilyAvoid(r)
+  );
   const vegForced = breakfastCuisine === '素食料理' || isVegMode(state.mealSettings.cuisines);
   if (vegForced) {
     // Strict guard: never fall back to non-vegetarian breakfasts
@@ -633,7 +772,7 @@ function pickMainOrBanquetRecipe(
   dayExclude = null,
   stapleMode = state.mealSettings.stapleMode || 'rice'
 ) {
-  const all = getAllRecipes();
+  const all = getAllRecipes().filter((r) => passesFamilyAvoid(r));
   const dishOk = (r) => allowsDishForStaple(r, stapleMode === 'one_dish' ? 'rice' : stapleMode);
 
   if (isVegMode(cuisines)) {
@@ -671,7 +810,7 @@ function pickMainOrBanquetRecipe(
 function pickOneDishStarchRecipe(cuisines, excludeSet, avoidRecent, dayExclude = null) {
   const all = getAllRecipes().filter((r) => {
     const mt = getMealType(r);
-    return (mt === 'main' || mt === 'banquet') && isStarchMainDish(r);
+    return (mt === 'main' || mt === 'banquet') && isStarchMainDish(r) && passesFamilyAvoid(r);
   });
   if (isVegMode(cuisines)) {
     const vegStarch = all.filter((r) => passesVegFilters(r));
@@ -682,7 +821,7 @@ function pickOneDishStarchRecipe(cuisines, excludeSet, avoidRecent, dayExclude =
 }
 
 function pickSideRecipe(cuisines, excludeSet, avoidRecent, dayExclude = null) {
-  const allSides = getAllRecipes().filter((r) => getMealType(r) === 'side');
+  const allSides = getAllRecipes().filter((r) => getMealType(r) === 'side' && passesFamilyAvoid(r));
   if (isVegMode(cuisines)) {
     const vegSides = allSides.filter((r) => passesVegFilters(r));
     return pickFromPool(vegSides, null, excludeSet, avoidRecent, dayExclude);
@@ -700,7 +839,10 @@ function pickSoupRecipe(
   hasDumplingMain = false
 ) {
   const allSoups = getAllRecipes().filter(
-    (r) => getMealType(r) === 'soup' && allowsSoupForStaple(r, stapleMode, hasDumplingMain)
+    (r) =>
+      getMealType(r) === 'soup' &&
+      passesFamilyAvoid(r) &&
+      allowsSoupForStaple(r, stapleMode, hasDumplingMain)
   );
   if (isVegMode(cuisines)) {
     const vegSoups = allSoups.filter((r) => passesVegFilters(r));
@@ -1027,6 +1169,7 @@ function syncComboControlsUI() {
     .getElementById('comboBreakfastCuisineWrap')
     .classList.toggle('hidden', !s.includeBreakfast);
   renderVegPanels();
+  renderAvoidBars();
 }
 
 function renderComboDishRow(recipeId, kind, idx) {
@@ -1175,6 +1318,7 @@ function getFilteredWheelCandidates() {
       }
     }
     if (f.difficulty !== 'all' && r.difficulty !== f.difficulty) return false;
+    if (!passesFamilyAvoid(r)) return false;
     if (f.avoidRecent && isRecentlyCooked(r.id)) return false;
     if (f.favoritesOnly && !isFavorite(r.id)) return false;
     return true;
@@ -1820,6 +1964,7 @@ function renderFridgeTab() {
   // Candidate pool filtered strictly by 葷 / 素 mode (and dumpling -> no wonton/bianshi soup clash!)
   const hasFridgeDumpling = activeTokens.some((t) => /(水餃|煎餃|鍋貼)/.test(t));
   const candidates = getAllRecipes().filter((r) => {
+    if (!passesFamilyAvoid(r)) return false;
     if (diet === 'veg' && !passesVegFilters(r)) return false;
     if (diet === 'meat' && isVegRecipe(r)) return false;
     if (hasFridgeDumpling && getMealType(r) === 'soup' && isWontonOrDumplingClashSoup(r)) {
@@ -2249,6 +2394,147 @@ function renderWeekly() {
   document.getElementById('weeklyIngredientsTotal').textContent = `${shopItems.length} 項食材`;
 }
 
+// ===== Share Menu to Family LINE Group (v2.6) =====
+async function shareOrCopyMenuText(title, text, copiedMsg) {
+  let copied = false;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } else {
+      fallbackCopy(text);
+      copied = true;
+    }
+  } catch {
+    try {
+      fallbackCopy(text);
+      copied = true;
+    } catch {
+      copied = false;
+    }
+  }
+
+  const isMobileTouch = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+  if (isMobileTouch && navigator.share) {
+    try {
+      await navigator.share({ title, text });
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        if (copied) showToast(copiedMsg);
+        return;
+      }
+    }
+  }
+
+  if (copied) {
+    showToast(copiedMsg);
+  }
+}
+
+function shareComboMenu() {
+  haptic(10);
+  const s = state.mealSettings;
+  const preset = getServingPreset(s.servings);
+  const stapleMeta = STAPLE_MODES[s.stapleMode || 'rice'] || STAPLE_MODES.rice;
+  const lines = [
+    `🍽️ 今晚菜單提案（${preset.label} · ${stapleMeta.short}）`,
+    '━━━━━━━━━━━━━━',
+  ];
+
+  if (s.includeBreakfast && ui.currentCombo.breakfast) {
+    const bf = getRecipeById(ui.currentCombo.breakfast);
+    if (bf) lines.push(`☀️ 早餐：${bf.emoji} ${bf.name}（${bf.time}分）`);
+  }
+
+  ui.currentCombo.dishes.forEach((id, idx) => {
+    const r = getRecipeById(id);
+    if (!r) return;
+    const mt = getMealType(r);
+    const role = mt === 'side' ? '🥗 小菜' : `🥘 菜色${ui.currentCombo.dishes.length > 1 ? ` ${idx + 1}` : ''}`;
+    lines.push(`${role}：${r.emoji} ${r.name}（${r.time}分）`);
+  });
+
+  ui.currentCombo.soups.forEach((id, idx) => {
+    const r = getRecipeById(id);
+    if (!r) return;
+    lines.push(`🍲 湯品${ui.currentCombo.soups.length > 1 ? ` ${idx + 1}` : ''}：${r.emoji} ${r.name}（${r.time}分）`);
+  });
+
+  lines.push('━━━━━━━━━━━━━━');
+  lines.push('💬 今晚吃這桌好嗎？想換哪一道跟我說！');
+
+  shareOrCopyMenuText(
+    '今晚菜單提案',
+    lines.join('\n'),
+    '📤 已複製今晚菜單！可直接貼到家庭 LINE 群組問家人囉'
+  );
+}
+
+function shareWheelDish(recipeId) {
+  haptic(10);
+  const r = getRecipeById(recipeId);
+  if (!r) return;
+  const lines = [
+    '🎡 今晚轉盤抽中這道料理！',
+    '━━━━━━━━━━━━━━',
+    `${r.emoji} ${r.name}（${r.cuisine} · ${r.time} 分鐘）`,
+    r.summary ? `✨ ${r.summary}` : '',
+    '━━━━━━━━━━━━━━',
+    '💬 今晚就煮這道好不好？',
+  ].filter(Boolean);
+
+  shareOrCopyMenuText(
+    `今晚煮：${r.name}`,
+    lines.join('\n'),
+    `📤 已複製「${r.name}」菜單訊息！可直接貼到 LINE 囉`
+  );
+}
+
+function shareWeeklyMenu() {
+  haptic(10);
+  const preset = getServingPreset(state.mealSettings.servings);
+  const dayBlocks = [];
+
+  WEEKDAYS.forEach((d) => {
+    const bfs = (state.weeklyBreakfast[d.key] || [])
+      .map((id) => getRecipeById(id))
+      .filter(Boolean);
+    const mains = (state.weeklyPlan[d.key] || [])
+      .map((id) => getRecipeById(id))
+      .filter(Boolean);
+    if (!bfs.length && !mains.length) return;
+
+    const lines = [`【${d.label}】`];
+    if (bfs.length) {
+      lines.push(`☀️ 早：${bfs.map((r) => `${r.emoji}${r.name}`).join('、')}`);
+    }
+    if (mains.length) {
+      lines.push(`🌙 晚：${mains.map((r) => `${r.emoji}${r.name}`).join('、')}`);
+    }
+    dayBlocks.push(lines.join('\n'));
+  });
+
+  if (!dayBlocks.length) {
+    showToast('本週還沒有排入菜色喔！先排幾道菜再分享給家人吧');
+    return;
+  }
+
+  const fullText = [
+    `📅 本週家庭菜單（${preset.label}份）`,
+    '━━━━━━━━━━━━━━',
+    dayBlocks.join('\n\n'),
+    '━━━━━━━━━━━━━━',
+    '💬 有哪天想換菜或不回家吃先跟我說喔！',
+  ].join('\n');
+
+  shareOrCopyMenuText(
+    '本週家庭菜單',
+    fullText,
+    '📤 已複製本週完整菜單！可直接貼到家庭 LINE 群組囉'
+  );
+}
+
 // ==========================================
 // TAB 3: AUTO-AGGREGATED SHOPPING LIST (SCALED BY SERVINGS)
 // ==========================================
@@ -2618,6 +2904,7 @@ function renderLibrary() {
           <div class="tag-row">
             ${recentBadge}
             <span class="tag">${escapeHtml(r.difficulty)}</span>
+            ${!passesFamilyAvoid(r) ? '<span class="tag recent">🚫 含忌口食材</span>' : ''}
           </div>
 
           <div class="recipe-card-actions">
@@ -3203,8 +3490,33 @@ function bindEvents() {
     saveState();
   }
 
-  // Delegated vegetarian sub-option buttons across all tabs & modals
+  // Delegated vegetarian sub-option & family-avoidance buttons across all tabs & modals
   document.addEventListener('click', (e) => {
+    const openAvoidBtn = e.target.closest('[data-open-avoid]');
+    if (openAvoidBtn) {
+      haptic(6);
+      openAvoidFoodModal();
+      return;
+    }
+    const presetAvoidBtn = e.target.closest('[data-avoid-preset]');
+    if (presetAvoidBtn) {
+      haptic(6);
+      const key = presetAvoidBtn.dataset.avoidPreset;
+      const arr = state.familyAvoid.presets;
+      const idx = arr.indexOf(key);
+      if (idx >= 0) arr.splice(idx, 1);
+      else arr.push(key);
+      onFamilyAvoidChanged();
+      return;
+    }
+    const rmCustomAvoid = e.target.closest('[data-remove-custom-avoid]');
+    if (rmCustomAvoid) {
+      haptic(6);
+      const word = rmCustomAvoid.dataset.removeCustomAvoid;
+      state.familyAvoid.custom = state.familyAvoid.custom.filter((w) => w !== word);
+      onFamilyAvoidChanged();
+      return;
+    }
     const modeBtn = e.target.closest('[data-veg-mode]');
     if (modeBtn) {
       haptic(6);
@@ -3311,10 +3623,32 @@ function bindEvents() {
     openPickDayModal(null, 'combo');
   });
 
+  document.getElementById('customAvoidForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = document.getElementById('customAvoidInput');
+    const val = input.value.trim();
+    if (!val) return;
+    if (!state.familyAvoid.custom.includes(val)) {
+      state.familyAvoid.custom.push(val);
+    }
+    input.value = '';
+    onFamilyAvoidChanged();
+    showToast(`已新增家庭忌口：「${val}」`);
+  });
+
+  document.getElementById('clearAllAvoidBtn')?.addEventListener('click', () => {
+    haptic(6);
+    state.familyAvoid = { presets: [], custom: [] };
+    onFamilyAvoidChanged();
+    showToast('已清空全部家庭忌口設定');
+  });
+
   document.getElementById('comboCookTodayBtn').addEventListener('click', () => {
     haptic(14);
     assignComboToDay(getTodayWeekdayKey(), true);
   });
+
+  document.getElementById('shareComboMenuBtn')?.addEventListener('click', shareComboMenu);
 
   // Auto-Fill Week Modal controls
   document.getElementById('afServingsChips').addEventListener('click', (e) => {
@@ -3463,6 +3797,10 @@ function bindEvents() {
     const id = document.getElementById('wheelResultCard').dataset.recipeId;
     if (id) openPickDayModal(id);
   });
+  document.getElementById('resShareDishBtn')?.addEventListener('click', () => {
+    const id = document.getElementById('wheelResultCard').dataset.recipeId;
+    if (id) shareWheelDish(id);
+  });
   document.getElementById('resViewDetailBtn').addEventListener('click', () => {
     const id = document.getElementById('wheelResultCard').dataset.recipeId;
     if (id) openRecipeDetail(id);
@@ -3471,6 +3809,7 @@ function bindEvents() {
 
   // Weekly actions
   document.getElementById('autoFillWeekBtn').addEventListener('click', openAutoFillWeekModal);
+  document.getElementById('shareWeeklyMenuBtn')?.addEventListener('click', shareWeeklyMenu);
   document.getElementById('clearWeekBtn').addEventListener('click', () => {
     if (!confirm('確定要清空本週所有已排好的早餐與正餐嗎？')) return;
     WEEKDAYS.forEach((d) => {
@@ -4155,6 +4494,7 @@ function init() {
   updateNavBadges();
   generateMealCombo(false);
   renderVegPanels();
+  renderAvoidBars();
   renderFridgeTab();
   refreshWheelPool(true);
   renderWeekly();

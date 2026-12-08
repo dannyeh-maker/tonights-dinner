@@ -2200,6 +2200,109 @@ body.phone-preview .sheet-handle {
   border: 1px solid var(--border);
 }
 
+/* Family Avoidance Bar, Modal & LINE Share Button */
+.avoid-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #fdf6f4;
+  border: 1px dashed #e6bfb5;
+  border-radius: 11px;
+  padding: 8px 11px;
+  margin-bottom: 12px;
+  font-size: 0.81rem;
+}
+
+.avoid-bar.is-empty {
+  background: var(--bg);
+  border-color: var(--border-strong);
+}
+
+.avoid-bar-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.avoid-bar-title {
+  font-weight: 700;
+  color: #8b3a28;
+}
+
+.avoid-bar.is-empty .avoid-bar-title {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.avoid-pill {
+  background: #fbe4de;
+  color: #8f301b;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.avoid-open-btn {
+  border: 1px solid #dfb6ab;
+  background: #fff;
+  color: #8b3a28;
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.avoid-bar.is-empty .avoid-open-btn {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.avoid-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.avoid-impact-box {
+  background: #fbf5f3;
+  border: 1px solid #ebd0c8;
+  color: #7d3422;
+  padding: 10px 13px;
+  border-radius: 11px;
+  font-size: 0.83rem;
+  font-weight: 600;
+}
+
+.line-share-btn {
+  border: 1px solid #86cfa0;
+  background: #eaf8ef;
+  color: #156934;
+  font-weight: 700;
+  font-size: 0.88rem;
+  padding: 10px 15px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.line-share-btn:hover {
+  background: #d8f2e1;
+}
+
+.line-share-btn:active {
+  transform: scale(0.97);
+}
+
 /* Staple Selection & Anti-Clash Banner */
 .staple-filter-group {
   background: #fbf7f0;

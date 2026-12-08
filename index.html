@@ -165,6 +165,7 @@
                 <div class="chip-row" id="comboCuisineChips"></div>
               </div>
               <div data-veg-slot="combo"></div>
+              <div data-avoid-slot="combo"></div>
 
               <div class="toggle-stack">
                 <label class="toggle-row">
@@ -223,6 +224,7 @@
               <div class="combo-stage-footer">
                 <button id="comboAssignDayBtn" class="primary-btn lg">📅 整組加入一週菜單</button>
                 <button id="comboCookTodayBtn" class="secondary-btn">✓ 決定今天煮這組</button>
+                <button id="shareComboMenuBtn" class="line-share-btn" type="button">📤 分享菜單（LINE）</button>
               </div>
             </div>
           </div>
@@ -265,6 +267,7 @@
               <div class="chip-row" id="wheelCuisineChips"></div>
             </div>
             <div data-veg-slot="wheel"></div>
+            <div data-avoid-slot="wheel"></div>
 
             <div class="filter-group">
               <label class="filter-label">👨‍🍳 料理難度</label>
@@ -338,6 +341,7 @@
               <div class="result-actions">
                 <button id="resCookTonightBtn" class="primary-btn">✓ 決定今天煮這道</button>
                 <button id="resAddWeeklyBtn" class="secondary-btn">📅 加入一週菜單</button>
+                <button id="resShareDishBtn" class="line-share-btn" type="button">📤 分享（LINE）</button>
                 <button id="resViewDetailBtn" class="ghost-btn">查看步驟</button>
                 <a id="resYoutubeBtn" class="yt-btn" href="#" target="_blank" rel="noopener noreferrer">▶ YouTube 做法</a>
                 <button id="resSpinAgainBtn" class="ghost-btn">再抽一次</button>
@@ -379,6 +383,7 @@
               </div>
             </div>
             <div data-veg-slot="fridge"></div>
+            <div data-avoid-slot="fridge"></div>
 
             <div class="filter-group">
               <label class="filter-label">🧺 點選冰箱現有食材（自動模糊歸一，點「豆腐」即可配對所有豆腐）</label>
@@ -432,6 +437,7 @@
           </div>
           <div class="intro-actions">
             <button id="autoFillWeekBtn" class="primary-btn">✨ 一鍵自動排滿一週</button>
+            <button id="shareWeeklyMenuBtn" class="line-share-btn" type="button">📤 分享本週菜單（LINE）</button>
             <button id="clearWeekBtn" class="secondary-btn">清空本週</button>
           </div>
         </div>
@@ -597,7 +603,7 @@
       </section>
 
       <footer class="app-footer">
-        <span id="appVersionText">今晚煮什麼？ v2.5 · 216 道內建食譜</span>
+        <span id="appVersionText">今晚煮什麼？ v2.6 · 216 道內建食譜</span>
         <span aria-hidden="true">·</span>
         <button id="checkUpdateBtn" class="footer-link-btn" type="button">🔄 檢查更新</button>
       </footer>
@@ -822,6 +828,7 @@
           <div class="chip-row" id="afCuisineChips"></div>
         </div>
         <div data-veg-slot="autofill"></div>
+        <div data-avoid-slot="autofill"></div>
 
         <div class="toggle-stack">
           <label class="toggle-row">
@@ -876,6 +883,45 @@
         <div class="form-actions" style="margin-top:16px">
           <button type="button" class="secondary-btn" data-close-modal="autoFillWeekModal">取消</button>
           <button type="button" id="confirmAutoFillWeekBtn" class="primary-btn">✨ 開始排滿一週</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL / BOTTOM SHEET: Family Food Avoidance / Allergy Blacklist -->
+  <div id="avoidFoodModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <button class="modal-close" data-close-modal="avoidFoodModal" aria-label="關閉">✕</button>
+      <h3>🚫 家庭固定忌口／過敏設定</h3>
+      <p class="muted sm-text">勾選或輸入家人不吃的食材，設定一次永久記住，依人數配菜、轉盤、一週排程與清冰箱都會自動避開！</p>
+
+      <div class="avoid-modal-body">
+        <div class="filter-group">
+          <label class="filter-label">⚡ 常見家庭忌口與過敏（點選切換）</label>
+          <div class="chip-row" id="avoidPresetChips"></div>
+        </div>
+
+        <div class="filter-group">
+          <label class="filter-label">✏️ 自訂不吃的食材關鍵字（例如：香菜、秋葵、皮蛋、竹筍…）</label>
+          <form id="customAvoidForm" class="fridge-custom-form" style="margin-top:4px">
+            <input
+              type="text"
+              id="customAvoidInput"
+              placeholder="輸入任一不想出現的食材或菜名關鍵字…"
+            />
+            <button type="submit" class="secondary-btn sm">+ 新增忌口</button>
+          </form>
+          <div id="customAvoidList" class="fridge-selected-list" style="margin-top:10px"></div>
+        </div>
+
+        <div id="avoidImpactSummary" class="avoid-impact-box">
+          目前尚未設定任何家庭忌口（全站 216 道料理皆可推薦）
+        </div>
+
+        <div class="form-actions" style="margin-top:16px;justify-content:space-between">
+          <button type="button" id="clearAllAvoidBtn" class="ghost-btn sm">清空全部忌口</button>
+          <button type="button" class="primary-btn" data-close-modal="avoidFoodModal">✓ 完成並套用</button>
         </div>
       </div>
     </div>
