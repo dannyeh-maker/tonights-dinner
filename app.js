@@ -5,7 +5,7 @@ import {
   WEEKDAYS,
 } from './recipes.js';
 
-const APP_VERSION = 'v2.6';
+const APP_VERSION = 'v2.7';
 const STORAGE_KEY = 'tonights_dinner_proto_v1';
 
 const SERVING_PRESETS = {
@@ -25,6 +25,7 @@ function defaultMealSettings() {
     servings: 2,
     stapleMode: 'rice', // 'rice' | 'noodle' | 'dumpling' | 'one_dish'
     dishCount: 2,
+    greensCount: 0, // 0 = 不特別指定, 1 = 選配 1 道青菜, 2 = 選配 2 道青菜
     soupCount: 1,
     includeSide: false,
     cuisines: [], // empty = all cuisines mixed
@@ -202,12 +203,31 @@ function getMealType(recipe) {
   return valid.includes(recipe?.mealType) ? recipe.mealType : 'main';
 }
 
+function isGreensDish(recipe) {
+  if (!recipe) return false;
+  if (recipe.isGreens) return true;
+  if (getMealType(recipe) !== 'main') return false;
+  const name = recipe.name || '';
+  if (
+    /^(蒜香清炒高麗菜|培根炒高麗菜|蛤蜊絲瓜|油亮塔香茄子|破布子蒜炒水蓮|彩椒腰果炒時蔬|起司白醬焗烤雙菇花椰菜|乾煸四季豆炒香菇素肉燥|樹子破布子清蒸鮮蔬高麗菜捲|金沙鹹蛋苦瓜炒杏鮑菇|鹹蛋苦瓜)$/.test(
+      name
+    )
+  ) {
+    return true;
+  }
+  if (recipe.isCustom && /(炒青菜|燙青菜|川燙|清炒|地瓜葉|空心菜|高麗菜|大陸妹|青江菜|菠菜|水蓮|花椰菜|娃娃菜)/.test(name)) {
+    return true;
+  }
+  return false;
+}
+
 function renderMealBadge(recipe) {
   const mt = getMealType(recipe);
   if (mt === 'breakfast') return '<span class="tag breakfast">☀️ 早餐</span>';
   if (mt === 'soup') return '<span class="tag soup">🍲 煲湯</span>';
   if (mt === 'side') return '<span class="tag side">🥗 小菜</span>';
   if (mt === 'banquet') return '<span class="tag banquet">🏮 辦桌菜</span>';
+  if (isGreensDish(recipe)) return '<span class="tag greens">🥬 炒燙青菜</span>';
   return '';
 }
 
@@ -217,6 +237,7 @@ function getMealPrefix(recipe) {
   if (mt === 'soup') return '🍲 煲湯 · ';
   if (mt === 'side') return '🥗 小菜 · ';
   if (mt === 'banquet') return '🏮 辦桌菜 · ';
+  if (isGreensDish(recipe)) return '🥬 青菜 · ';
   return '';
 }
 
@@ -830,6 +851,16 @@ function pickSideRecipe(cuisines, excludeSet, avoidRecent, dayExclude = null) {
   return pickFromPool(preferred, allSides, excludeSet, avoidRecent, dayExclude);
 }
 
+function pickGreensRecipe(cuisines, excludeSet, avoidRecent, dayExclude = null) {
+  const allGreens = getAllRecipes().filter((r) => isGreensDish(r) && passesFamilyAvoid(r));
+  if (isVegMode(cuisines)) {
+    const vegGreens = allGreens.filter((r) => passesVegFilters(r));
+    return pickFromPool(vegGreens, null, excludeSet, avoidRecent, dayExclude);
+  }
+  const preferred = allGreens.filter((r) => matchesSelectedCuisines(r, cuisines));
+  return pickFromPool(preferred, allGreens, excludeSet, avoidRecent, dayExclude);
+}
+
 function pickSoupRecipe(
   cuisines,
   excludeSet,
@@ -872,7 +903,7 @@ function vegPanelHtml() {
         <button type="button" class="chip ${s.vegNoSpicy ? 'active' : ''}" data-veg-toggle="vegNoSpicy">🌶️ 不吃辣／辛香料</button>
       </div>
       <div class="veg-panel-count">
-        符合條件：主菜 ${count('main')}・小菜 ${count('side')}・煲湯 ${count('soup')}・早餐 ${count('breakfast')} 道
+        符合條件：主菜 ${count('main')}（含炒燙青菜 ${pool.filter((r) => isGreensDish(r)).length}）・小菜 ${count('side')}・煲湯 ${count('soup')}・早餐 ${count('breakfast')} 道
       </div>
     </div>
   `;
@@ -925,6 +956,7 @@ function buildDayCombo(settings, weekUsedBreakfast = new Set(), weekUsedDinner =
   const dayUsed = new Set();
   const stapleMode = settings.stapleMode || 'rice';
   const dishTotal = Math.max(1, Number(settings.dishCount) || 2);
+  const requestedGreens = Math.max(0, Number(settings.greensCount) || 0);
 
   if (stapleMode === 'one_dish') {
     // Slot 0: exactly ONE standalone starch main dish (fried rice / pasta / udon / donburi / dumplings)
@@ -940,9 +972,12 @@ function buildDayCombo(settings, weekUsedBreakfast = new Set(), weekUsedDinner =
       dayUsed.add(firstStarch.id);
       weekUsedDinner.add(firstStarch.id);
     }
-    // Any remaining slots: strictly non-starch sides or table dishes (never double starch!)
-    for (let i = 1; i < dishTotal; i++) {
-      const preferSide = i === 1 && settings.includeSide;
+    const extraSlots = Math.max(0, dishTotal - 1);
+    const greensSlots = Math.min(requestedGreens, extraSlots);
+    const otherSlots = extraSlots - greensSlots;
+
+    for (let i = 0; i < otherSlots; i++) {
+      const preferSide = i === 0 && settings.includeSide;
       const comp = preferSide
         ? pickSideRecipe(settings.cuisines, localUsed, settings.avoidRecent, dayUsed)
         : pickMainOrBanquetRecipe(
@@ -959,9 +994,19 @@ function buildDayCombo(settings, weekUsedBreakfast = new Set(), weekUsedDinner =
         weekUsedDinner.add(comp.id);
       }
     }
+    for (let g = 0; g < greensSlots; g++) {
+      const gp = pickGreensRecipe(settings.cuisines, localUsed, settings.avoidRecent, dayUsed);
+      if (gp) {
+        dayDishes.push(gp.id);
+        localUsed.add(gp.id);
+        dayUsed.add(gp.id);
+        weekUsedDinner.add(gp.id);
+      }
+    }
   } else if (stapleMode === 'dumpling') {
-    // Dumpling meal: start with 1 crisp side dish, then light veg/tofu/egg companions
-    for (let i = 0; i < dishTotal; i++) {
+    const greensSlots = Math.min(requestedGreens, dishTotal);
+    const otherSlots = dishTotal - greensSlots;
+    for (let i = 0; i < otherSlots; i++) {
       const pick =
         i === 0
           ? pickSideRecipe(settings.cuisines, localUsed, settings.avoidRecent, dayUsed) ||
@@ -986,10 +1031,21 @@ function buildDayCombo(settings, weekUsedBreakfast = new Set(), weekUsedDinner =
         weekUsedDinner.add(pick.id);
       }
     }
+    for (let g = 0; g < greensSlots; g++) {
+      const gp = pickGreensRecipe(settings.cuisines, localUsed, settings.avoidRecent, dayUsed);
+      if (gp) {
+        dayDishes.push(gp.id);
+        localUsed.add(gp.id);
+        dayUsed.add(gp.id);
+        weekUsedDinner.add(gp.id);
+      }
+    }
   } else {
-    // 'rice' or 'noodle': strictly non-starch table dishes (and no blood cake for rice)
-    const wantSide = settings.includeSide && dishTotal >= 2;
-    const mainTarget = wantSide ? dishTotal - 1 : dishTotal;
+    // 'rice' or 'noodle': user-chosen greensCount + optional side + main dishes
+    const greensSlots = Math.min(requestedGreens, dishTotal);
+    const remainAfterGreens = dishTotal - greensSlots;
+    const wantSide = settings.includeSide && remainAfterGreens >= 1 && dishTotal >= 2;
+    const mainTarget = wantSide ? remainAfterGreens - 1 : remainAfterGreens;
 
     for (let i = 0; i < mainTarget; i++) {
       const pick = pickMainOrBanquetRecipe(
@@ -1004,6 +1060,16 @@ function buildDayCombo(settings, weekUsedBreakfast = new Set(), weekUsedDinner =
         localUsed.add(pick.id);
         dayUsed.add(pick.id);
         weekUsedDinner.add(pick.id);
+      }
+    }
+
+    for (let g = 0; g < greensSlots; g++) {
+      const gp = pickGreensRecipe(settings.cuisines, localUsed, settings.avoidRecent, dayUsed);
+      if (gp) {
+        dayDishes.push(gp.id);
+        localUsed.add(gp.id);
+        dayUsed.add(gp.id);
+        weekUsedDinner.add(gp.id);
       }
     }
 
@@ -1075,9 +1141,12 @@ function swapComboSlot(kind, index = 0) {
     const oldId = ui.currentCombo.dishes[index];
     const oldRecipe = getRecipeById(oldId);
     const isOldSide = oldRecipe && getMealType(oldRecipe) === 'side';
+    const isOldGreens = oldRecipe && isGreensDish(oldRecipe) && (Number(s.greensCount) || 0) > 0;
     let next = null;
     if (stapleMode === 'one_dish' && index === 0) {
       next = pickOneDishStarchRecipe(s.cuisines, exclude, s.avoidRecent);
+    } else if (isOldGreens) {
+      next = pickGreensRecipe(s.cuisines, exclude, s.avoidRecent);
     } else if (isOldSide) {
       next = pickSideRecipe(s.cuisines, exclude, s.avoidRecent);
     } else {
@@ -1146,6 +1215,9 @@ function syncComboControlsUI() {
   if (hintEl) hintEl.textContent = stapleMeta.hint;
   document.querySelectorAll('#comboDishCountChips .chip').forEach((c) => {
     c.classList.toggle('active', Number(c.dataset.dishes) === s.dishCount);
+  });
+  document.querySelectorAll('#comboGreensCountChips .chip').forEach((c) => {
+    c.classList.toggle('active', Number(c.dataset.greens) === (Number(s.greensCount) || 0));
   });
   document.querySelectorAll('#comboSoupCountChips .chip').forEach((c) => {
     c.classList.toggle('active', Number(c.dataset.soups) === s.soupCount);
@@ -1233,8 +1305,11 @@ function renderComboStage() {
     groups.push(`
       <div class="combo-group">
         <div class="combo-group-head">
-          <span>🍽️ 正餐菜色${s.includeSide && s.dishCount >= 2 ? '（含 1 道開胃小菜）' : ''}</span>
-          <span>${ui.currentCombo.dishes.length} 菜</span>
+          <span>🍽️ 正餐菜色${s.greensCount > 0 ? `（含選配 ${Math.min(s.greensCount, ui.currentCombo.dishes.length)} 道青菜）` : ''}${s.includeSide && s.dishCount >= 2 ? '（含開胃小菜）' : ''}</span>
+          <div style="display:flex;align-items:center;gap:8px">
+            <button type="button" class="mini-pill-btn greens-pick-btn" data-pick-combo-greens="1">+ 🥬 自選青菜</button>
+            <span>${ui.currentCombo.dishes.length} 菜</span>
+          </div>
         </div>
         ${ui.currentCombo.dishes.map((id, i) => renderComboDishRow(id, 'dish', i)).join('')}
       </div>
@@ -1306,7 +1381,11 @@ function assignComboToDay(dayKey, alsoLogCooked = false) {
 function getFilteredWheelCandidates() {
   const f = ui.wheelFilters;
   return getAllRecipes().filter((r) => {
-    if (f.mealType !== 'all' && getMealType(r) !== f.mealType) return false;
+    if (f.mealType === 'greens') {
+      if (!isGreensDish(r)) return false;
+    } else if (f.mealType !== 'all' && getMealType(r) !== f.mealType) {
+      return false;
+    }
     if (f.time === '15' && r.time > 15) return false;
     if (f.time === '25' && r.time > 25) return false;
     if (f.time === 'slow' && r.time <= 25) return false;
@@ -2217,6 +2296,9 @@ function syncAutoFillModalUI() {
   document.querySelectorAll('#afDishCountChips .chip').forEach((c) => {
     c.classList.toggle('active', Number(c.dataset.dishes) === s.dishCount);
   });
+  document.querySelectorAll('#afGreensCountChips .chip').forEach((c) => {
+    c.classList.toggle('active', Number(c.dataset.greens) === (Number(s.greensCount) || 0));
+  });
   document.querySelectorAll('#afSoupCountChips .chip').forEach((c) => {
     c.classList.toggle('active', Number(c.dataset.soups) === s.soupCount);
   });
@@ -2377,7 +2459,8 @@ function renderWeekly() {
 
         <div class="day-footer">
           <button class="secondary-btn sm" data-pick-for-day="${day.key}">+ 選菜</button>
-          <button class="ghost-btn sm" data-random-for-day="${day.key}">🎲 隨機主菜</button>
+          <button class="ghost-btn sm" data-pick-greens-day="${day.key}">🥬 選青菜</button>
+          <button class="ghost-btn sm" data-random-for-day="${day.key}">🎲 隨機</button>
           <button class="ghost-btn sm" data-soup-for-day="${day.key}">🍲 配湯</button>
         </div>
       </div>
@@ -2810,7 +2893,11 @@ function renderLibrary() {
   const q = f.search.trim().toLowerCase();
 
   const filtered = getAllRecipes().filter((r) => {
-    if (f.mealType !== 'all' && getMealType(r) !== f.mealType) return false;
+    if (f.mealType === 'greens') {
+      if (!isGreensDish(r)) return false;
+    } else if (f.mealType !== 'all' && getMealType(r) !== f.mealType) {
+      return false;
+    }
     if (f.scope === 'favorites' && !isFavorite(r.id)) return false;
     if (f.scope === 'custom' && !r.isCustom) return false;
     if (f.scope === 'fresh' && isRecentlyCooked(r.id)) return false;
@@ -2832,7 +2919,9 @@ function renderLibrary() {
               ? '開胃小菜 小菜 涼拌 涼菜'
               : mt === 'banquet'
                 ? '辦桌菜 辦桌大菜 宴客 大菜'
-                : '主菜 正餐 午晚餐 晚餐';
+                : isGreensDish(r)
+                  ? '炒青菜 燙青菜 川燙青菜 時蔬 青菜 蔬食 主菜'
+                  : '主菜 正餐 午晚餐 晚餐';
       const hay = [
         r.name,
         r.cuisine,
@@ -3115,8 +3204,13 @@ function openPickRecipeModal(dayKey, slot = 'main') {
   ui.pickRecipeTargetDay = dayKey;
   ui.pickRecipeSlot = slot;
   const label = WEEKDAYS.find((d) => d.key === dayKey)?.label || '';
-  document.getElementById('pickRecipeTitle').textContent =
-    slot === 'breakfast' ? `為${label}選擇「☀️ 早餐」` : `為${label}選擇正餐菜色或煲湯`;
+  const titleMap = {
+    breakfast: `為${label}選擇「☀️ 早餐」`,
+    greens: `為${label}自由選擇「🥬 炒青菜／川燙青菜」`,
+    combo_greens: '🥬 自選一道「炒青菜／川燙青菜」放入這桌菜單',
+    main: `為${label}選擇正餐菜色或煲湯`,
+  };
+  document.getElementById('pickRecipeTitle').textContent = titleMap[slot] || titleMap.main;
   document.getElementById('pickRecipeSearch').value = '';
   renderPickRecipeList('');
   openModal('pickRecipeModal');
@@ -3124,10 +3218,24 @@ function openPickRecipeModal(dayKey, slot = 'main') {
 
 function renderPickRecipeList(query) {
   const q = query.trim().toLowerCase();
-  const isBfSlot = ui.pickRecipeSlot === 'breakfast';
-  const baseList = isBfSlot
-    ? getAllRecipes().filter((r) => getMealType(r) === 'breakfast')
-    : getAllRecipes().filter((r) => getMealType(r) !== 'breakfast');
+  const slot = ui.pickRecipeSlot;
+  const isBfSlot = slot === 'breakfast';
+  const isGreensSlot = slot === 'greens' || slot === 'combo_greens';
+
+  let baseList = [];
+  if (isBfSlot) {
+    baseList = getAllRecipes().filter((r) => getMealType(r) === 'breakfast');
+  } else if (isGreensSlot) {
+    baseList = getAllRecipes().filter((r) => {
+      if (!isGreensDish(r) || !passesFamilyAvoid(r)) return false;
+      if (slot === 'combo_greens' && isVegMode(state.mealSettings.cuisines)) {
+        return passesVegFilters(r);
+      }
+      return true;
+    });
+  } else {
+    baseList = getAllRecipes().filter((r) => getMealType(r) !== 'breakfast');
+  }
 
   const list = baseList.filter((r) => {
     if (!q) return true;
@@ -3151,9 +3259,12 @@ function renderPickRecipeList(query) {
     );
   });
 
-  const existing = isBfSlot
-    ? state.weeklyBreakfast[ui.pickRecipeTargetDay] || []
-    : state.weeklyPlan[ui.pickRecipeTargetDay] || [];
+  const existing =
+    slot === 'combo_greens'
+      ? ui.currentCombo.dishes || []
+      : isBfSlot
+        ? state.weeklyBreakfast[ui.pickRecipeTargetDay] || []
+        : state.weeklyPlan[ui.pickRecipeTargetDay] || [];
 
   document.getElementById('pickRecipeList').innerHTML = list
     .map((r) => {
@@ -3560,6 +3671,20 @@ function bindEvents() {
     generateMealCombo(false);
   });
 
+  document.getElementById('comboGreensCountChips')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-greens]');
+    if (!chip) return;
+    haptic(6);
+    state.mealSettings.greensCount = Number(chip.dataset.greens);
+    saveState();
+    generateMealCombo(false);
+  });
+
+  document.getElementById('comboPickGreensBtn')?.addEventListener('click', () => {
+    haptic(6);
+    openPickRecipeModal(null, 'combo_greens');
+  });
+
   document.getElementById('comboSoupCountChips').addEventListener('click', (e) => {
     const chip = e.target.closest('.chip');
     if (!chip) return;
@@ -3610,6 +3735,11 @@ function bindEvents() {
   });
 
   document.getElementById('comboResultArea').addEventListener('click', (e) => {
+    const pickGreens = e.target.closest('[data-pick-combo-greens]');
+    if (pickGreens) {
+      haptic(6);
+      return openPickRecipeModal(null, 'combo_greens');
+    }
     const swap = e.target.closest('[data-swap-kind]');
     if (swap) {
       return swapComboSlot(swap.dataset.swapKind, Number(swap.dataset.swapIdx));
@@ -3676,6 +3806,16 @@ function bindEvents() {
     state.mealSettings.dishCount = Number(chip.dataset.dishes);
     saveState();
     syncAutoFillModalUI();
+  });
+
+  document.getElementById('afGreensCountChips')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-greens]');
+    if (!chip) return;
+    haptic(6);
+    state.mealSettings.greensCount = Number(chip.dataset.greens);
+    saveState();
+    syncAutoFillModalUI();
+    generateMealCombo(false);
   });
 
   document.getElementById('afSoupCountChips').addEventListener('click', (e) => {
@@ -3857,6 +3997,9 @@ function bindEvents() {
 
     const pickForDay = e.target.closest('[data-pick-for-day]');
     if (pickForDay) return openPickRecipeModal(pickForDay.dataset.pickForDay, 'main');
+
+    const pickGreensDay = e.target.closest('[data-pick-greens-day]');
+    if (pickGreensDay) return openPickRecipeModal(pickGreensDay.dataset.pickGreensDay, 'greens');
 
     const randomDay = e.target.closest('[data-random-for-day]');
     if (randomDay) {
@@ -4245,8 +4388,28 @@ function bindEvents() {
   });
   document.getElementById('pickRecipeList').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-select-recipe]');
-    if (!btn || !ui.pickRecipeTargetDay) return;
-    addRecipeToDay(ui.pickRecipeTargetDay, btn.dataset.selectRecipe, ui.pickRecipeSlot);
+    if (!btn) return;
+    const pickedId = btn.dataset.selectRecipe;
+    const pickedRecipe = getRecipeById(pickedId);
+    if (ui.pickRecipeSlot === 'combo_greens') {
+      const dishes = ui.currentCombo.dishes || [];
+      const existingGreensIdx = dishes.findIndex((id) => isGreensDish(getRecipeById(id)));
+      if (existingGreensIdx >= 0) {
+        dishes[existingGreensIdx] = pickedId;
+      } else if (dishes.length >= (Number(state.mealSettings.dishCount) || 2) && dishes.length > 1) {
+        dishes[dishes.length - 1] = pickedId;
+      } else {
+        dishes.push(pickedId);
+      }
+      ui.currentCombo.dishes = dishes;
+      renderComboStage();
+      closeModal('pickRecipeModal');
+      showToast(`已選入青菜：「${pickedRecipe?.name || ''}」！`);
+      return;
+    }
+    if (!ui.pickRecipeTargetDay) return;
+    const targetSlot = ui.pickRecipeSlot === 'breakfast' ? 'breakfast' : 'main';
+    addRecipeToDay(ui.pickRecipeTargetDay, pickedId, targetSlot);
     closeModal('pickRecipeModal');
   });
 }

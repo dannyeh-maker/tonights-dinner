@@ -140,7 +140,7 @@
                 <label class="filter-label">🍽️ 正餐幾菜幾湯</label>
                 <div class="combo-counters">
                   <div class="counter-box">
-                    <span class="counter-label">菜色數</span>
+                    <span class="counter-label">菜色總數</span>
                     <div class="chip-row compact" id="comboDishCountChips">
                       <button class="chip" data-dishes="1">1 菜</button>
                       <button class="chip active" data-dishes="2">2 菜</button>
@@ -156,6 +156,17 @@
                       <button class="chip active" data-soups="1">1 湯</button>
                       <button class="chip" data-soups="2">2 湯</button>
                     </div>
+                  </div>
+                </div>
+                <div class="counter-box" style="margin-top:8px">
+                  <div class="greens-choice-head">
+                    <span class="counter-label">🥬 其中想配幾道「炒／燙青菜」（自由選擇，不強制鎖定）</span>
+                    <button type="button" id="comboPickGreensBtn" class="mini-pill-btn greens-pick-btn">🖐️ 自選青菜</button>
+                  </div>
+                  <div class="chip-row compact" id="comboGreensCountChips">
+                    <button type="button" class="chip active" data-greens="0">不特別指定（自由抽）</button>
+                    <button type="button" class="chip" data-greens="1">🥬 選配 1 道青菜</button>
+                    <button type="button" class="chip" data-greens="2">🥬 選配 2 道青菜</button>
                   </div>
                 </div>
               </div>
@@ -245,6 +256,7 @@
               <div class="chip-row" id="wheelMealChips">
                 <button class="chip active" data-value="all">全部</button>
                 <button class="chip" data-value="main">🌙 主菜正餐</button>
+                <button class="chip" data-value="greens">🥬 炒燙青菜</button>
                 <button class="chip" data-value="side">🥗 開胃小菜</button>
                 <button class="chip" data-value="banquet">🏮 辦桌大菜</button>
                 <button class="chip" data-value="soup">🍲 煲湯湯品</button>
@@ -540,6 +552,7 @@
             <div class="chip-row" id="libraryMealChips">
               <button class="chip active" data-meal="all">全部類型</button>
               <button class="chip" data-meal="main">🌙 主菜正餐</button>
+              <button class="chip" data-meal="greens">🥬 炒燙青菜</button>
               <button class="chip" data-meal="side">🥗 開胃小菜</button>
               <button class="chip" data-meal="banquet">🏮 辦桌大菜</button>
               <button class="chip" data-meal="soup">🍲 煲湯湯品</button>
@@ -553,7 +566,7 @@
             </div>
             <div class="chip-row" id="libraryCuisineChips"></div>
             <div data-veg-slot="library"></div>
-            <div class="muted sm-text" id="libraryCountInfo">共 216 道菜譜</div>
+            <div class="muted sm-text" id="libraryCountInfo">共 228 道菜譜</div>
           </div>
 
           <div id="recipeGrid" class="recipe-grid"></div>
@@ -603,7 +616,7 @@
       </section>
 
       <footer class="app-footer">
-        <span id="appVersionText">今晚煮什麼？ v2.6 · 216 道內建食譜</span>
+        <span id="appVersionText">今晚煮什麼？ v2.7 · 228 道內建食譜</span>
         <span aria-hidden="true">·</span>
         <button id="checkUpdateBtn" class="footer-link-btn" type="button">🔄 檢查更新</button>
       </footer>
@@ -819,6 +832,14 @@
                 <button type="button" class="chip active" data-soups="1">1 湯</button>
                 <button type="button" class="chip" data-soups="2">2 湯</button>
               </div>
+            </div>
+          </div>
+          <div class="counter-box" style="margin-top:8px">
+            <span class="counter-label">🥬 每日想配幾道「炒／燙青菜」（自由選擇）</span>
+            <div class="chip-row compact" id="afGreensCountChips">
+              <button type="button" class="chip active" data-greens="0">不特別指定</button>
+              <button type="button" class="chip" data-greens="1">🥬 選配 1 道青菜</button>
+              <button type="button" class="chip" data-greens="2">🥬 選配 2 道青菜</button>
             </div>
           </div>
         </div>

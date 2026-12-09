@@ -2083,6 +2083,28 @@ body.phone-preview .sheet-handle {
   color: #9e4f16;
 }
 
+.tag.greens {
+  background: #e1f4e5;
+  color: #1c662b;
+  font-weight: 700;
+}
+
+.greens-choice-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.greens-pick-btn {
+  background: #e6f6e9 !important;
+  border-color: #a9d9b2 !important;
+  color: #1b652a !important;
+  font-weight: 700 !important;
+}
+
 /* Dish Finished Photos (Multi-size: compact thumb + card cover + detail hero) */
 .dish-thumb {
   width: 54px;
