@@ -649,6 +649,7 @@ body.phone-preview .sheet-handle {
 /* Home Mode Switcher & Servings Combo Planner */
 .home-mode-switch {
   margin-bottom: 18px;
+  flex-wrap: wrap;
 }
 
 .homemode-panel {
@@ -2087,6 +2088,98 @@ body.phone-preview .sheet-handle {
   background: #e1f4e5;
   color: #1c662b;
   font-weight: 700;
+}
+
+.tag.onebowl {
+  background: #fff0d9;
+  color: #964f0e;
+  font-weight: 700;
+}
+
+.tag.steamer {
+  background: #e2f2f7;
+  color: #165e73;
+  font-weight: 700;
+}
+
+.steamer-timing-note {
+  background: #eaf5f8;
+  border: 1px solid #b6dce6;
+  color: #165668;
+  padding: 9px 13px;
+  border-radius: 11px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.5;
+  margin-bottom: 12px;
+}
+
+.steamer-layer-group {
+  border-color: #c5e1ea;
+}
+
+.steamer-layer-group.base-layer {
+  border-color: #e4d6c1;
+  background: #fcf9f3;
+}
+
+.onebowl-spotlight-card {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px;
+}
+
+.onebowl-list-section {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--border);
+}
+
+.onebowl-list-head {
+  font-size: 0.88rem;
+  margin-bottom: 10px;
+}
+
+.onebowl-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 8px;
+}
+
+.onebowl-mini-card {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.onebowl-mini-card:hover {
+  border-color: var(--primary);
+}
+
+.onebowl-mini-card.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.onebowl-mini-name {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.25;
+}
+
+.onebowl-mini-meta {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-top: 2px;
 }
 
 .greens-choice-head {

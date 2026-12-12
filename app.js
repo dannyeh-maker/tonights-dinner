@@ -5,7 +5,7 @@ import {
   WEEKDAYS,
 } from './recipes.js';
 
-const APP_VERSION = 'v2.7';
+const APP_VERSION = 'v2.8';
 const STORAGE_KEY = 'tonights_dinner_proto_v1';
 
 const SERVING_PRESETS = {
@@ -191,6 +191,20 @@ const ui = {
   customPhotoDataUrl: '',
   fridgeCategory: 'produce',
   fridgeTier: 'all', // 'all' | 'ready' | 'almost'
+  oneBowl: {
+    diet: 'all', // 'all' | 'meat' | 'veg'
+    type: 'all', // 'all' | 'noodle_soup' | 'dry_noodle' | 'risotto'
+    servings: 1,
+    fastOnly: false,
+    currentId: 'r229',
+  },
+  steamer: {
+    diet: 'all', // 'all' | 'meat' | 'veg'
+    baseType: 'soup', // 'soup' | 'rice'
+    rackCount: 2, // 1 | 2 | 3
+    baseId: null,
+    racks: [], // ordered from top rack down
+  },
 };
 
 // Helpers
@@ -221,14 +235,56 @@ function isGreensDish(recipe) {
   return false;
 }
 
+function getOneBowlType(recipe) {
+  if (!recipe) return null;
+  if (recipe.oneBowlType) return recipe.oneBowlType;
+  const mt = getMealType(recipe);
+  if (mt !== 'main' && mt !== 'banquet') return null;
+  const name = recipe.name || '';
+  if (/(牛肉麵|湯麵|鍋燒|松阪豬麵線|煨麵)/.test(name)) return 'noodle_soup';
+  if (/(義大利麵|筆管麵|炒烏龍|拌麵|雜菜冬粉|冬粉煲)/.test(name)) return 'dry_noodle';
+  if (/(燉飯|高麗菜飯|炊飯|炒飯|拌飯|丼|咖哩雞肉飯|素咖哩飯|鰻魚飯)/.test(name)) {
+    return 'risotto';
+  }
+  return null;
+}
+
+function isOneBowlDish(recipe) {
+  return Boolean(getOneBowlType(recipe));
+}
+
+function getSteamerRole(recipe) {
+  if (!recipe) return null;
+  if (recipe.cookerRole) return recipe.cookerRole;
+  const mt = getMealType(recipe);
+  if (mt === 'soup') return 'pot_soup';
+  const id = recipe.id;
+  if (['r66', 'r130', 'r164'].includes(id)) return 'pot_rice';
+  if (recipe.isSteamDish) return isGreensDish(recipe) ? 'steam_veg' : 'steam_main';
+  if (['r21', 'r59', 'r131', 'r135', 'r137', 'r202'].includes(id)) return 'steam_main';
+  if (['r217', 'r219', 'r226', 'r228'].includes(id)) return 'steam_veg';
+  if (recipe.isCustom && /(電鍋|清蒸|蒸魚|蒸蛋|蒸豆腐|炊飯|燉飯)/.test(recipe.name || '')) {
+    return isGreensDish(recipe) ? 'steam_veg' : 'steam_main';
+  }
+  return null;
+}
+
+function isSteamerCompatibleDish(recipe) {
+  const role = getSteamerRole(recipe);
+  return role === 'steam_main' || role === 'steam_veg' || role === 'pot_rice';
+}
+
 function renderMealBadge(recipe) {
   const mt = getMealType(recipe);
   if (mt === 'breakfast') return '<span class="tag breakfast">☀️ 早餐</span>';
   if (mt === 'soup') return '<span class="tag soup">🍲 煲湯</span>';
   if (mt === 'side') return '<span class="tag side">🥗 小菜</span>';
   if (mt === 'banquet') return '<span class="tag banquet">🏮 辦桌菜</span>';
-  if (isGreensDish(recipe)) return '<span class="tag greens">🥬 炒燙青菜</span>';
-  return '';
+  const badges = [];
+  if (recipe?.isSteamDish) badges.push('<span class="tag steamer">⚡ 電鍋無油蒸</span>');
+  if (isGreensDish(recipe)) badges.push('<span class="tag greens">🥬 炒燙青菜</span>');
+  if (!badges.length && isOneBowlDish(recipe)) badges.push('<span class="tag onebowl">🍜 一碗搞定</span>');
+  return badges.join('');
 }
 
 function getMealPrefix(recipe) {
@@ -237,6 +293,7 @@ function getMealPrefix(recipe) {
   if (mt === 'soup') return '🍲 煲湯 · ';
   if (mt === 'side') return '🥗 小菜 · ';
   if (mt === 'banquet') return '🏮 辦桌菜 · ';
+  if (recipe?.isSteamDish) return '⚡ 電鍋無油 · ';
   if (isGreensDish(recipe)) return '🥬 青菜 · ';
   return '';
 }
@@ -646,6 +703,8 @@ function onFamilyAvoidChanged() {
   generateMealCombo(false);
   refreshWheelPool(true);
   renderFridgeTab();
+  renderOneBowlTab();
+  generateSteamerCombo(false);
   renderLibrary();
 }
 
@@ -918,6 +977,8 @@ function renderVegPanels() {
     wheel: ui.wheelFilters.cuisine === '素食料理',
     library: ui.libraryFilters.cuisine === '素食料理',
     fridge: state.fridgeState?.diet === 'veg',
+    onebowl: ui.oneBowl.diet === 'veg',
+    steamer: ui.steamer.diet === 'veg',
   };
   const html = vegPanelHtml();
   document.querySelectorAll('[data-veg-slot]').forEach((slot) => {
@@ -933,6 +994,8 @@ function onVegSettingsChanged() {
   if (ui.wheelFilters.cuisine === '素食料理') refreshWheelPool(true);
   if (ui.libraryFilters.cuisine === '素食料理') renderLibrary();
   if (state.fridgeState?.diet === 'veg') renderFridgeTab();
+  if (ui.oneBowl.diet === 'veg') renderOneBowlTab();
+  if (ui.steamer.diet === 'veg') generateSteamerCombo(false);
 }
 
 function buildDayCombo(settings, weekUsedBreakfast = new Set(), weekUsedDinner = new Set()) {
@@ -1376,6 +1439,362 @@ function assignComboToDay(dayKey, alsoLogCooked = false) {
 }
 
 // ==========================================
+// TAB 1C: SINGLE / RENTER ONE-BOWL NOODLES & RISOTTO (單身一碗搞定)
+// ==========================================
+function getOneBowlCandidates() {
+  const ob = ui.oneBowl;
+  return getAllRecipes().filter((r) => {
+    const obType = getOneBowlType(r);
+    if (!obType) return false;
+    if (!passesFamilyAvoid(r)) return false;
+    if (ob.diet === 'veg' && !passesVegFilters(r)) return false;
+    if (ob.diet === 'meat' && isVegRecipe(r)) return false;
+    if (ob.type !== 'all' && obType !== ob.type) return false;
+    if (ob.fastOnly && (r.time || 20) > 20) return false;
+    return true;
+  });
+}
+
+function renderOneBowlTab() {
+  const ob = ui.oneBowl;
+  document.querySelectorAll('#obDietChips .chip').forEach((c) => {
+    c.classList.toggle('active', c.dataset.obDiet === ob.diet);
+  });
+  document.querySelectorAll('#obTypeChips .chip').forEach((c) => {
+    c.classList.toggle('active', c.dataset.obType === ob.type);
+  });
+  document.querySelectorAll('#obServingsChips .chip').forEach((c) => {
+    c.classList.toggle('active', Number(c.dataset.obServings) === ob.servings);
+  });
+  const fastToggle = document.getElementById('obFastOnlyToggle');
+  if (fastToggle) fastToggle.checked = !!ob.fastOnly;
+
+  renderVegPanels();
+  renderAvoidBars();
+
+  const candidates = getOneBowlCandidates();
+  const badge = document.getElementById('oneBowlCountBadge');
+  if (badge) badge.textContent = `符合 ${candidates.length} 道`;
+
+  const spotEl = document.getElementById('oneBowlSpotlightArea');
+  const gridEl = document.getElementById('oneBowlQuickGrid');
+  if (!spotEl || !gridEl) return;
+
+  if (!candidates.length) {
+    spotEl.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-state-icon">🍜</div>
+        <h3>目前條件下沒有符合的一碗料理</h3>
+        <p class="muted">試試關閉「只看 20 分鐘快煮」或切換一碗分類！</p>
+      </div>
+    `;
+    gridEl.innerHTML = '';
+    return;
+  }
+
+  let current = candidates.find((r) => r.id === ob.currentId);
+  if (!current) {
+    current = candidates[0];
+    ob.currentId = current.id;
+  }
+
+  const scale = ob.servings === 1 ? 0.5 : 1;
+  const scaleLabel = ob.servings === 1 ? '1 人獨享份量（0.5x）' : '2 人共食份量（1x）';
+  const obTypeLabel = {
+    noodle_soup: '🍜 熱湯麵／鍋燒',
+    dry_noodle: '🥢 乾拌麵／炒麵',
+    risotto: '🍲 燉飯／丼炒飯',
+  }[getOneBowlType(current)] || '🍜 一碗搞定';
+
+  spotEl.innerHTML = `
+    <div class="onebowl-spotlight-card">
+      ${renderDishHero(current, 'result-photo-box')}
+      <div class="result-top">
+        <div class="result-emoji">${current.emoji}</div>
+        <div class="result-meta">
+          <h3>${escapeHtml(current.name)}</h3>
+          <div class="tag-row">
+            <span class="tag onebowl">${obTypeLabel}</span>
+            <span class="tag cuisine">${escapeHtml(current.cuisine)}</span>
+            ${renderVegBadges(current)}
+            <span class="tag">⏱️ ${current.time} 分鐘</span>
+            <span class="tag">${escapeHtml(current.difficulty)}</span>
+          </div>
+        </div>
+      </div>
+      <p class="result-summary">${escapeHtml(current.summary || '')}</p>
+      <div style="font-size:0.82rem;font-weight:700;margin:10px 0 6px;color:var(--text-muted)">
+        🥬 所需食材（已為你換算成 ${scaleLabel}）：
+      </div>
+      <div class="result-ingredients">
+        ${(current.ingredients || [])
+          .map(
+            (ing) =>
+              `<span class="ing-pill">${escapeHtml(ing.name)} ${formatNumber(scaleAmount(ing.amount, ing.unit, scale))}${escapeHtml(ing.unit)}</span>`
+          )
+          .join('')}
+      </div>
+      <div class="result-actions">
+        <button type="button" class="primary-btn" data-ob-cook="${current.id}">✓ 決定今晚煮這碗</button>
+        <button type="button" class="secondary-btn" data-open-pick-day="${current.id}">📅 加入一週菜單</button>
+        <button type="button" class="line-share-btn" data-ob-share="${current.id}">📤 分享（LINE）</button>
+        <button type="button" class="ghost-btn" data-open-detail="${current.id}">查看完整步驟</button>
+        <a class="yt-btn" href="${escapeHtml(getYoutubeRecipeUrl(current))}" target="_blank" rel="noopener noreferrer">▶ YT 做法</a>
+      </div>
+    </div>
+  `;
+
+  gridEl.innerHTML = candidates
+    .map(
+      (r) => `
+      <button type="button" class="onebowl-mini-card ${r.id === current.id ? 'active' : ''}" data-ob-pick="${r.id}">
+        ${renderDishThumb(r, 'dish-thumb sm')}
+        <div style="min-width:0">
+          <div class="onebowl-mini-name">${escapeHtml(r.name)}</div>
+          <div class="onebowl-mini-meta">${escapeHtml(r.cuisine)} · ⏱️ ${r.time} 分</div>
+        </div>
+      </button>
+    `
+    )
+    .join('');
+}
+
+function pickRandomOneBowl() {
+  haptic(10);
+  const candidates = getOneBowlCandidates();
+  if (!candidates.length) return;
+  const pool = candidates.length > 1 ? candidates.filter((r) => r.id !== ui.oneBowl.currentId) : candidates;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  ui.oneBowl.currentId = pick.id;
+  renderOneBowlTab();
+  showToast(`🍜 為你抽出：「${pick.name}」！`);
+}
+
+// ==========================================
+// TAB 1D: TATUNG STEAMER MULTI-TIER OIL-FREE COOKING (電鍋無油一鍋多菜)
+// ==========================================
+function getSteamerCandidates(role) {
+  const st = ui.steamer;
+  return getAllRecipes().filter((r) => {
+    if (!passesFamilyAvoid(r)) return false;
+    if (st.diet === 'veg' && !passesVegFilters(r)) return false;
+    if (st.diet === 'meat' && isVegRecipe(r)) return false;
+    return getSteamerRole(r) === role;
+  });
+}
+
+function pickSteamerItem(role, excludeIds = new Set()) {
+  const pool = getSteamerCandidates(role);
+  const nonDup = pool.filter((r) => !excludeIds.has(r.id));
+  const list = nonDup.length ? nonDup : pool;
+  if (!list.length) return null;
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+function generateSteamerCombo(toast = false) {
+  const st = ui.steamer;
+  const used = new Set();
+  const baseRole = st.baseType === 'rice' ? 'pot_rice' : 'pot_soup';
+  const base = pickSteamerItem(baseRole, used);
+  if (base) used.add(base.id);
+
+  const rackCount = Math.max(1, Math.min(3, Number(st.rackCount) || 2));
+  const racks = [];
+
+  if (rackCount === 1) {
+    const main = pickSteamerItem('steam_main', used) || pickSteamerItem('steam_veg', used);
+    if (main) {
+      used.add(main.id);
+      racks.push({ layerLabel: '⬆️ 上層蒸架（無油蒸菜）', role: getSteamerRole(main), recipeId: main.id });
+    }
+  } else if (rackCount === 2) {
+    const veg = pickSteamerItem('steam_veg', used);
+    if (veg) used.add(veg.id);
+    const main = pickSteamerItem('steam_main', used);
+    if (main) used.add(main.id);
+    if (veg) racks.push({ layerLabel: '🔝 最上層蒸架（無油蒸時蔬）', role: 'steam_veg', recipeId: veg.id });
+    if (main) racks.push({ layerLabel: '⏺️ 中層蒸架（無油蒸主菜）', role: 'steam_main', recipeId: main.id });
+  } else {
+    const veg = pickSteamerItem('steam_veg', used);
+    if (veg) used.add(veg.id);
+    const main1 = pickSteamerItem('steam_main', used);
+    if (main1) used.add(main1.id);
+    const main2 = pickSteamerItem('steam_main', used) || pickSteamerItem('steam_veg', used);
+    if (main2) used.add(main2.id);
+    if (veg) racks.push({ layerLabel: '🔝 第三層蒸架（無油蒸青菜）', role: 'steam_veg', recipeId: veg.id });
+    if (main1) racks.push({ layerLabel: '⏺️ 第二層蒸架（無油蒸主菜 1）', role: 'steam_main', recipeId: main1.id });
+    if (main2) racks.push({ layerLabel: '⬇️ 第一層蒸架（無油蒸主菜 2）', role: getSteamerRole(main2), recipeId: main2.id });
+  }
+
+  st.baseId = base ? base.id : null;
+  st.racks = racks;
+  renderSteamerTab();
+  if (toast) showToast('⚡ 已為你重新配好「電鍋無油一鍋多菜」疊煮菜單！');
+}
+
+function swapSteamerSlot(kind, idx = 0) {
+  haptic(8);
+  const st = ui.steamer;
+  const used = new Set([st.baseId, ...st.racks.map((x) => x.recipeId)].filter(Boolean));
+  if (kind === 'base') {
+    const baseRole = st.baseType === 'rice' ? 'pot_rice' : 'pot_soup';
+    const next = pickSteamerItem(baseRole, used);
+    if (next) {
+      st.baseId = next.id;
+      renderSteamerTab();
+      showToast(`底鍋已換成「${next.name}」`);
+    }
+    return;
+  }
+  const slot = st.racks[idx];
+  if (!slot) return;
+  const next = pickSteamerItem(slot.role, used);
+  if (next) {
+    slot.recipeId = next.id;
+    renderSteamerTab();
+    showToast(`已替換該層蒸菜為「${next.name}」`);
+  }
+}
+
+function renderSteamerTab() {
+  const st = ui.steamer;
+  document.querySelectorAll('#stDietChips .chip').forEach((c) => {
+    c.classList.toggle('active', c.dataset.stDiet === st.diet);
+  });
+  document.querySelectorAll('#stBaseChips .chip').forEach((c) => {
+    c.classList.toggle('active', c.dataset.stBase === st.baseType);
+  });
+  document.querySelectorAll('#stRackCountChips .chip').forEach((c) => {
+    c.classList.toggle('active', Number(c.dataset.stRacks) === st.rackCount);
+  });
+  renderVegPanels();
+  renderAvoidBars();
+
+  const baseName = st.baseType === 'rice' ? '1 炊飯' : '1 湯';
+  const badge = document.getElementById('steamerSummaryBadge');
+  if (badge) badge.textContent = `${baseName} ＋ ${st.racks.length} 蒸菜（零油煙）`;
+  const titleEl = document.getElementById('steamerStageTitle');
+  if (titleEl) titleEl.textContent = `電鍋一次搞定「${baseName} ＋ ${st.racks.length} 道無油蒸菜」`;
+
+  const baseRecipe = getRecipeById(st.baseId);
+  const topVeg = st.racks.map((x) => getRecipeById(x.recipeId)).find((r) => r && isGreensDish(r));
+  const noteEl = document.getElementById('steamerTimingNote');
+  if (noteEl && baseRecipe) {
+    const baseTime = baseRecipe.time || 30;
+    const isRootVeg = topVeg && /(南瓜|山藥)/.test(topVeg.name);
+    if (baseTime >= 25 && topVeg && !isRootVeg) {
+      noteEl.innerHTML = `⏱️ <strong>電鍋疊煮小撇步：</strong>底鍋「${escapeHtml(baseRecipe.name)}」需約 ${baseTime} 分鐘，請先放底鍋與蒸魚／豆腐／滑雞一起蒸；<strong>最後 10 分鐘再把最上層「${escapeHtml(topVeg.name)}」架上去</strong>，青菜才會翠綠爽脆不發黃！`;
+    } else {
+      noteEl.innerHTML = `⏱️ <strong>一鍵同時出爐：</strong>外鍋加 1～1.5 杯水，底層放「${escapeHtml(baseRecipe.name)}」與上層蒸架從頭一起蒸到底，跳起免開油鍋立刻開動！`;
+    }
+  }
+
+  const area = document.getElementById('steamerResultArea');
+  if (!area) return;
+
+  const rowHtml = (r, kind, idx) => `
+    <div class="combo-dish-row">
+      <div class="combo-dish-left" data-open-detail="${r.id}">
+        ${renderDishThumb(r)}
+        <div style="min-width:0">
+          <div class="combo-dish-name">${escapeHtml(r.name)}</div>
+          <div class="tag-row" style="margin-top:4px">
+            <span class="tag steamer">⚡ 無油清蒸</span>
+            ${renderMealBadge(r)}
+            <span class="tag cuisine">${escapeHtml(r.cuisine)}</span>
+            ${renderVegBadges(r)}
+            <span class="tag">⏱️ ${r.time} 分</span>
+          </div>
+        </div>
+      </div>
+      <div class="combo-dish-actions">
+        <a class="yt-btn sm" href="${escapeHtml(getYoutubeRecipeUrl(r))}" target="_blank" rel="noopener noreferrer">▶ YT</a>
+        <button type="button" class="secondary-btn sm" data-st-swap="${kind}" data-st-idx="${idx}">🔄 換這層</button>
+      </div>
+    </div>
+  `;
+
+  const htmlBlocks = [];
+  st.racks.forEach((rack, idx) => {
+    const r = getRecipeById(rack.recipeId);
+    if (!r) return;
+    htmlBlocks.push(`
+      <div class="combo-group steamer-layer-group">
+        <div class="combo-group-head">
+          <span>${rack.layerLabel}</span>
+          <span>不沾油</span>
+        </div>
+        ${rowHtml(r, 'rack', idx)}
+      </div>
+    `);
+  });
+
+  if (baseRecipe) {
+    const baseHead = st.baseType === 'rice' ? '⬇️ 底層內鍋（電鍋高麗菜炊飯）' : '⬇️ 底層內鍋（同時煲好一鍋湯）';
+    htmlBlocks.push(`
+      <div class="combo-group steamer-layer-group base-layer">
+        <div class="combo-group-head">
+          <span>${baseHead}</span>
+          <span>一鍋同步</span>
+        </div>
+        ${rowHtml(baseRecipe, 'base', 0)}
+      </div>
+    `);
+  }
+
+  area.innerHTML = htmlBlocks.join('');
+}
+
+function assignSteamerToDay(dayKey, alsoLogCooked = false) {
+  const st = ui.steamer;
+  const ids = [...st.racks.map((x) => x.recipeId), st.baseId].filter(Boolean);
+  if (!state.weeklyPlan[dayKey]) state.weeklyPlan[dayKey] = [];
+  ids.forEach((id) => {
+    if (!state.weeklyPlan[dayKey].includes(id)) {
+      state.weeklyPlan[dayKey].push(id);
+    }
+  });
+  if (alsoLogCooked) {
+    const nowIso = new Date().toISOString();
+    ids.forEach((rid) => {
+      state.history.unshift({ id: `h_${Date.now()}_${rid}`, recipeId: rid, cookedAt: nowIso });
+    });
+  }
+  saveState();
+  updateNavBadges();
+  renderWeekly();
+  renderShopping();
+  renderLibrary();
+  renderHistory();
+  const dayLabel = WEEKDAYS.find((d) => d.key === dayKey)?.label || '今天';
+  showToast(
+    alsoLogCooked
+      ? `⚡ 已將這鍋電鍋疊煮加入${dayLabel}並記入下廚紀錄！`
+      : `⚡ 已將這鍋電鍋無油菜單加入${dayLabel}一週菜單！`
+  );
+}
+
+function shareSteamerCombo() {
+  haptic(10);
+  const st = ui.steamer;
+  const baseRecipe = getRecipeById(st.baseId);
+  const lines = [
+    '⚡ 今晚電鍋無油「一鍋多菜」菜單',
+    '━━━━━━━━━━━━━━',
+  ];
+  st.racks.forEach((rack) => {
+    const r = getRecipeById(rack.recipeId);
+    if (r) lines.push(`${rack.layerLabel}：${r.emoji} ${r.name}`);
+  });
+  if (baseRecipe) {
+    lines.push(`⬇️ 底層內鍋：${baseRecipe.emoji} ${baseRecipe.name}`);
+  }
+  lines.push('━━━━━━━━━━━━━━');
+  lines.push('💬 零油煙電鍋一次出爐，今晚吃這鍋好嗎？');
+  shareOrCopyMenuText('今晚電鍋無油菜單', lines.join('\n'), '📤 已複製電鍋一鍋多菜菜單！可直接貼到 LINE 囉');
+}
+
+// ==========================================
 // TAB 1: DINNER WHEEL
 // ==========================================
 function getFilteredWheelCandidates() {
@@ -1383,6 +1802,10 @@ function getFilteredWheelCandidates() {
   return getAllRecipes().filter((r) => {
     if (f.mealType === 'greens') {
       if (!isGreensDish(r)) return false;
+    } else if (f.mealType === 'onebowl') {
+      if (!isOneBowlDish(r)) return false;
+    } else if (f.mealType === 'steamer') {
+      if (!isSteamerCompatibleDish(r)) return false;
     } else if (f.mealType !== 'all' && getMealType(r) !== f.mealType) {
       return false;
     }
@@ -2895,6 +3318,10 @@ function renderLibrary() {
   const filtered = getAllRecipes().filter((r) => {
     if (f.mealType === 'greens') {
       if (!isGreensDish(r)) return false;
+    } else if (f.mealType === 'onebowl') {
+      if (!isOneBowlDish(r)) return false;
+    } else if (f.mealType === 'steamer') {
+      if (!isSteamerCompatibleDish(r)) return false;
     } else if (f.mealType !== 'all' && getMealType(r) !== f.mealType) {
       return false;
     }
@@ -2921,7 +3348,11 @@ function renderLibrary() {
                 ? '辦桌菜 辦桌大菜 宴客 大菜'
                 : isGreensDish(r)
                   ? '炒青菜 燙青菜 川燙青菜 時蔬 青菜 蔬食 主菜'
-                  : '主菜 正餐 午晚餐 晚餐';
+                  : isOneBowlDish(r)
+                    ? '一碗搞定 單身 租屋 麵食 湯麵 乾拌麵 燉飯 高麗菜飯'
+                    : isSteamerCompatibleDish(r)
+                      ? '電鍋 無油 清蒸 蒸魚 蒸菜 一鍋多菜'
+                      : '主菜 正餐 午晚餐 晚餐';
       const hay = [
         r.name,
         r.cuisine,
@@ -3177,6 +3608,10 @@ function openPickDayModal(recipeId, mode = 'single') {
     const s = state.mealSettings;
     document.getElementById('pickDayRecipeLabel').textContent =
       `整組加入：${s.includeBreakfast ? '1 早餐 ＋ ' : ''}${ui.currentCombo.dishes.length} 菜 ${ui.currentCombo.soups.length} 湯`;
+  } else if (mode === 'steamer') {
+    const baseName = ui.steamer.baseType === 'rice' ? '1 炊飯' : '1 湯';
+    document.getElementById('pickDayRecipeLabel').textContent =
+      `整鍋電鍋無油加入：${baseName} ＋ ${ui.steamer.racks.length} 道無油蒸菜`;
   } else {
     const r = getRecipeById(recipeId);
     if (!r) return;
@@ -3570,6 +4005,8 @@ function bindEvents() {
         p.classList.toggle('active', p.id === `homemode-${ui.homeMode}`)
       );
       if (ui.homeMode === 'wheel') drawWheel();
+      if (ui.homeMode === 'onebowl') renderOneBowlTab();
+      if (ui.homeMode === 'steamer') renderSteamerTab();
     });
   });
 
@@ -3870,6 +4307,93 @@ function bindEvents() {
     haptic(14);
     autoFillWeek();
   });
+
+  // One-Bowl Singles / Renters Mode events (v2.8)
+  document.getElementById('obDietChips')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-ob-diet]');
+    if (!chip) return;
+    haptic(6);
+    ui.oneBowl.diet = chip.dataset.obDiet;
+    renderOneBowlTab();
+  });
+  document.getElementById('obTypeChips')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-ob-type]');
+    if (!chip) return;
+    haptic(6);
+    ui.oneBowl.type = chip.dataset.obType;
+    renderOneBowlTab();
+  });
+  document.getElementById('obServingsChips')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-ob-servings]');
+    if (!chip) return;
+    haptic(6);
+    ui.oneBowl.servings = Number(chip.dataset.obServings);
+    renderOneBowlTab();
+  });
+  document.getElementById('obFastOnlyToggle')?.addEventListener('change', (e) => {
+    ui.oneBowl.fastOnly = e.target.checked;
+    renderOneBowlTab();
+  });
+  document.getElementById('pickOneBowlBtn')?.addEventListener('click', pickRandomOneBowl);
+  document.getElementById('oneBowlSpotlightArea')?.addEventListener('click', (e) => {
+    const cook = e.target.closest('[data-ob-cook]');
+    if (cook) return logCookedDinner(cook.dataset.obCook, true);
+    const pickDay = e.target.closest('[data-open-pick-day]');
+    if (pickDay) return openPickDayModal(pickDay.dataset.openPickDay);
+    const share = e.target.closest('[data-ob-share]');
+    if (share) return shareWheelDish(share.dataset.obShare);
+    const detail = e.target.closest('[data-open-detail]');
+    if (detail) return openRecipeDetail(detail.dataset.openDetail);
+  });
+  document.getElementById('oneBowlQuickGrid')?.addEventListener('click', (e) => {
+    const card = e.target.closest('[data-ob-pick]');
+    if (!card) return;
+    haptic(6);
+    ui.oneBowl.currentId = card.dataset.obPick;
+    renderOneBowlTab();
+  });
+
+  // Tatung Steamer Multi-Tier Mode events (v2.8)
+  document.getElementById('stDietChips')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-st-diet]');
+    if (!chip) return;
+    haptic(6);
+    ui.steamer.diet = chip.dataset.stDiet;
+    generateSteamerCombo(false);
+  });
+  document.getElementById('stBaseChips')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-st-base]');
+    if (!chip) return;
+    haptic(6);
+    ui.steamer.baseType = chip.dataset.stBase;
+    generateSteamerCombo(false);
+  });
+  document.getElementById('stRackCountChips')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-st-racks]');
+    if (!chip) return;
+    haptic(6);
+    ui.steamer.rackCount = Number(chip.dataset.stRacks);
+    generateSteamerCombo(false);
+  });
+  document.getElementById('generateSteamerBtn')?.addEventListener('click', () => {
+    haptic(10);
+    generateSteamerCombo(true);
+  });
+  document.getElementById('steamerResultArea')?.addEventListener('click', (e) => {
+    const swap = e.target.closest('[data-st-swap]');
+    if (swap) return swapSteamerSlot(swap.dataset.stSwap, Number(swap.dataset.stIdx));
+    const detail = e.target.closest('[data-open-detail]');
+    if (detail) return openRecipeDetail(detail.dataset.openDetail);
+  });
+  document.getElementById('stAssignDayBtn')?.addEventListener('click', () => {
+    haptic(8);
+    openPickDayModal(null, 'steamer');
+  });
+  document.getElementById('stCookTodayBtn')?.addEventListener('click', () => {
+    haptic(14);
+    assignSteamerToDay(getTodayWeekdayKey(), true);
+  });
+  document.getElementById('stShareBtn')?.addEventListener('click', shareSteamerCombo);
 
   // Wheel filters
   document.getElementById('wheelMealChips').addEventListener('click', (e) => {
@@ -4377,6 +4901,11 @@ function bindEvents() {
       closeModal('pickDayModal');
       return;
     }
+    if (ui.pickDayMode === 'steamer') {
+      assignSteamerToDay(btn.dataset.confirmDay, false);
+      closeModal('pickDayModal');
+      return;
+    }
     if (!ui.pickDayRecipeId) return;
     addRecipeToDay(btn.dataset.confirmDay, ui.pickDayRecipeId);
     closeModal('pickDayModal');
@@ -4656,6 +5185,8 @@ function init() {
   initPWA();
   updateNavBadges();
   generateMealCombo(false);
+  generateSteamerCombo(false);
+  renderOneBowlTab();
   renderVegPanels();
   renderAvoidBars();
   renderFridgeTab();

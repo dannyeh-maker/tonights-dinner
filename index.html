@@ -96,6 +96,8 @@
         <div class="home-top-bar">
           <div class="segmented-control home-mode-switch" role="tablist" style="margin-bottom:0">
             <button class="seg-btn active" data-homemode="combo" role="tab">🍽️ 依人數配菜</button>
+            <button class="seg-btn" data-homemode="onebowl" role="tab">🍜 單身一碗搞定</button>
+            <button class="seg-btn" data-homemode="steamer" role="tab">⚡ 電鍋無油疊煮</button>
             <button class="seg-btn" data-homemode="wheel" role="tab">🎡 單道轉盤</button>
           </div>
           <button type="button" id="jumpFridgeHeroBtn" class="fridge-standalone-btn">
@@ -256,6 +258,8 @@
               <div class="chip-row" id="wheelMealChips">
                 <button class="chip active" data-value="all">全部</button>
                 <button class="chip" data-value="main">🌙 主菜正餐</button>
+                <button class="chip" data-value="onebowl">🍜 一碗麵／燉飯</button>
+                <button class="chip" data-value="steamer">⚡ 電鍋無油蒸</button>
                 <button class="chip" data-value="greens">🥬 炒燙青菜</button>
                 <button class="chip" data-value="side">🥗 開胃小菜</button>
                 <button class="chip" data-value="banquet">🏮 辦桌大菜</button>
@@ -362,6 +366,142 @@
           </div>
         </div>
         </div>
+
+        <!-- MODE C: ONE-BOWL NOODLES & RISOTTO FOR SINGLES / RENTERS -->
+        <div id="homemode-onebowl" class="homemode-panel">
+          <div class="combo-layout">
+            <div class="card filter-card">
+              <div class="card-header-row">
+                <h3>🍜 單身・租屋一碗搞定</h3>
+                <span class="match-count" id="oneBowlCountBadge">0 道</span>
+              </div>
+              <p class="muted sm-text" style="margin-top:-4px;margin-bottom:12px">
+                不用煮一大桌菜、免洗一堆鍋碗！湯麵、乾拌麵、高麗菜燉飯與蓋飯一鍋（一碗）吃完超滿足。
+              </p>
+
+              <div class="filter-group">
+                <label class="filter-label">🍽️ 飲食選擇</label>
+                <div class="chip-row" id="obDietChips">
+                  <button type="button" class="chip active" data-ob-diet="all">🍽️ 葷素不限</button>
+                  <button type="button" class="chip" data-ob-diet="meat">🍖 葷食麵飯</button>
+                  <button type="button" class="chip" data-ob-diet="veg">🥬 素食麵飯</button>
+                </div>
+              </div>
+              <div data-veg-slot="onebowl"></div>
+              <div data-avoid-slot="onebowl"></div>
+
+              <div class="filter-group">
+                <label class="filter-label">🍲 想吃哪一種「一碗料理」？</label>
+                <div class="chip-row" id="obTypeChips">
+                  <button type="button" class="chip active" data-ob-type="all">✨ 全部一碗料理</button>
+                  <button type="button" class="chip" data-ob-type="noodle_soup">🍜 熱湯麵／鍋燒</button>
+                  <button type="button" class="chip" data-ob-type="dry_noodle">🥢 乾拌麵／烏龍／義麵</button>
+                  <button type="button" class="chip" data-ob-type="risotto">🍲 高麗菜燉飯／丼炒飯</button>
+                </div>
+              </div>
+
+              <div class="filter-group">
+                <label class="filter-label">👤 食材份量換算</label>
+                <div class="chip-row compact" id="obServingsChips">
+                  <button type="button" class="chip active" data-ob-servings="1">👤 1 人獨享（0.5x）</button>
+                  <button type="button" class="chip" data-ob-servings="2">👫 2 人共食（1x）</button>
+                </div>
+              </div>
+
+              <div class="toggle-stack">
+                <label class="toggle-row">
+                  <div>
+                    <span class="toggle-title">⚡ 只看 20 分鐘內快煮</span>
+                    <span class="toggle-desc">下班回家、單卡快煮鍋 20 分鐘開吃</span>
+                  </div>
+                  <input type="checkbox" id="obFastOnlyToggle" />
+                  <span class="switch"></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="card combo-stage-card">
+              <div class="combo-stage-head">
+                <div>
+                  <h3>為你選好的「一碗搞定」主食</h3>
+                  <p class="muted sm-text">抽到喜歡的直接看步驟開煮，也可從下方清單直接點選想吃的麵或燉飯！</p>
+                </div>
+                <button type="button" id="pickOneBowlBtn" class="primary-btn">🎲 隨機換一碗</button>
+              </div>
+
+              <div id="oneBowlSpotlightArea"></div>
+
+              <div class="onebowl-list-section">
+                <div class="onebowl-list-head">
+                  <strong>📋 所有符合的單身一碗料理（點選切換預覽）</strong>
+                </div>
+                <div id="oneBowlQuickGrid" class="onebowl-quick-grid"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- MODE D: TATUNG STEAMER MULTI-TIER OIL-FREE COOKING -->
+        <div id="homemode-steamer" class="homemode-panel">
+          <div class="combo-layout">
+            <div class="card filter-card">
+              <div class="card-header-row">
+                <h3>⚡ 電鍋層架・一鍋多菜</h3>
+                <span class="match-count" id="steamerSummaryBadge">1 湯 ＋ 2 蒸菜</span>
+              </div>
+              <p class="muted sm-text" style="margin-top:-4px;margin-bottom:12px">
+                100% 零油煙健康水蒸料理！底層內鍋煲湯或高麗菜炊飯，上方放層架同時蒸魚、蒸肉／豆腐、蒸青菜，一次出爐。
+              </p>
+
+              <div class="filter-group">
+                <label class="filter-label">🍽️ 飲食選擇</label>
+                <div class="chip-row" id="stDietChips">
+                  <button type="button" class="chip active" data-st-diet="all">🍽️ 葷素不限</button>
+                  <button type="button" class="chip" data-st-diet="meat">🍖 葷食無油蒸</button>
+                  <button type="button" class="chip" data-st-diet="veg">🥬 素食無油蒸</button>
+                </div>
+              </div>
+              <div data-veg-slot="steamer"></div>
+              <div data-avoid-slot="steamer"></div>
+
+              <div class="filter-group">
+                <label class="filter-label">⬇️ 電鍋底層內鍋要煮什麼？</label>
+                <div class="chip-row" id="stBaseChips">
+                  <button type="button" class="chip active" data-st-base="soup">🍲 底鍋煲湯</button>
+                  <button type="button" class="chip" data-st-base="rice">🍚 底鍋高麗菜炊飯</button>
+                </div>
+              </div>
+
+              <div class="filter-group">
+                <label class="filter-label">📚 上方蒸架要疊幾層菜？（無油蒸主菜＋蒸青菜）</label>
+                <div class="chip-row" id="stRackCountChips">
+                  <button type="button" class="chip" data-st-racks="1">1 層蒸菜（1湯＋1菜）</button>
+                  <button type="button" class="chip active" data-st-racks="2">2 層蒸架（1湯＋2菜）</button>
+                  <button type="button" class="chip" data-st-racks="3">3 層大滿貫（1湯＋3菜）</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card combo-stage-card">
+              <div class="combo-stage-head">
+                <div>
+                  <h3 id="steamerStageTitle">電鍋一鍋多菜・零油煙蒸煮搭配</h3>
+                  <p class="muted sm-text">點選任一層料理的「🔄 換這層」即可單獨替換，點擊料理可看電鍋水量與步驟。</p>
+                </div>
+                <button type="button" id="generateSteamerBtn" class="primary-btn">✨ 重配一鍋疊煮</button>
+              </div>
+
+              <div id="steamerTimingNote" class="steamer-timing-note"></div>
+              <div id="steamerResultArea" class="combo-result-area"></div>
+
+              <div class="combo-stage-footer">
+                <button type="button" id="stAssignDayBtn" class="primary-btn lg">📅 整鍋加入一週菜單</button>
+                <button type="button" id="stCookTodayBtn" class="secondary-btn">✓ 決定今天煮這鍋</button>
+                <button type="button" id="stShareBtn" class="line-share-btn">📤 分享菜單（LINE）</button>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- TAB 1.5: FRIDGE-CLEARING & LATE-NIGHT SUBSTITUTION -->
@@ -436,6 +576,142 @@
             </div>
 
             <div id="fridgeResultsList" class="fridge-results-list"></div>
+          </div>
+        </div>
+
+        <!-- MODE C: ONE-BOWL NOODLES & RISOTTO FOR SINGLES / RENTERS -->
+        <div id="homemode-onebowl" class="homemode-panel">
+          <div class="combo-layout">
+            <div class="card filter-card">
+              <div class="card-header-row">
+                <h3>🍜 單身・租屋一碗搞定</h3>
+                <span class="match-count" id="oneBowlCountBadge">0 道</span>
+              </div>
+              <p class="muted sm-text" style="margin-top:-4px;margin-bottom:12px">
+                不用煮一大桌菜、免洗一堆鍋碗！湯麵、乾拌麵、高麗菜燉飯與蓋飯一鍋（一碗）吃完超滿足。
+              </p>
+
+              <div class="filter-group">
+                <label class="filter-label">🍽️ 飲食選擇</label>
+                <div class="chip-row" id="obDietChips">
+                  <button type="button" class="chip active" data-ob-diet="all">🍽️ 葷素不限</button>
+                  <button type="button" class="chip" data-ob-diet="meat">🍖 葷食麵飯</button>
+                  <button type="button" class="chip" data-ob-diet="veg">🥬 素食麵飯</button>
+                </div>
+              </div>
+              <div data-veg-slot="onebowl"></div>
+              <div data-avoid-slot="onebowl"></div>
+
+              <div class="filter-group">
+                <label class="filter-label">🍲 想吃哪一種「一碗料理」？</label>
+                <div class="chip-row" id="obTypeChips">
+                  <button type="button" class="chip active" data-ob-type="all">✨ 全部一碗料理</button>
+                  <button type="button" class="chip" data-ob-type="noodle_soup">🍜 熱湯麵／鍋燒</button>
+                  <button type="button" class="chip" data-ob-type="dry_noodle">🥢 乾拌麵／烏龍／義麵</button>
+                  <button type="button" class="chip" data-ob-type="risotto">🍲 高麗菜燉飯／丼炒飯</button>
+                </div>
+              </div>
+
+              <div class="filter-group">
+                <label class="filter-label">👤 食材份量換算</label>
+                <div class="chip-row compact" id="obServingsChips">
+                  <button type="button" class="chip active" data-ob-servings="1">👤 1 人獨享（0.5x）</button>
+                  <button type="button" class="chip" data-ob-servings="2">👫 2 人共食（1x）</button>
+                </div>
+              </div>
+
+              <div class="toggle-stack">
+                <label class="toggle-row">
+                  <div>
+                    <span class="toggle-title">⚡ 只看 20 分鐘內快煮</span>
+                    <span class="toggle-desc">下班回家、單卡快煮鍋 20 分鐘開吃</span>
+                  </div>
+                  <input type="checkbox" id="obFastOnlyToggle" />
+                  <span class="switch"></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="card combo-stage-card">
+              <div class="combo-stage-head">
+                <div>
+                  <h3>為你選好的「一碗搞定」主食</h3>
+                  <p class="muted sm-text">抽到喜歡的直接看步驟開煮，也可從下方清單直接點選想吃的麵或燉飯！</p>
+                </div>
+                <button type="button" id="pickOneBowlBtn" class="primary-btn">🎲 隨機換一碗</button>
+              </div>
+
+              <div id="oneBowlSpotlightArea"></div>
+
+              <div class="onebowl-list-section">
+                <div class="onebowl-list-head">
+                  <strong>📋 所有符合的單身一碗料理（點選切換預覽）</strong>
+                </div>
+                <div id="oneBowlQuickGrid" class="onebowl-quick-grid"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- MODE D: TATUNG STEAMER MULTI-TIER OIL-FREE COOKING -->
+        <div id="homemode-steamer" class="homemode-panel">
+          <div class="combo-layout">
+            <div class="card filter-card">
+              <div class="card-header-row">
+                <h3>⚡ 電鍋層架・一鍋多菜</h3>
+                <span class="match-count" id="steamerSummaryBadge">1 湯 ＋ 2 蒸菜</span>
+              </div>
+              <p class="muted sm-text" style="margin-top:-4px;margin-bottom:12px">
+                100% 零油煙健康水蒸料理！底層內鍋煲湯或高麗菜炊飯，上方放層架同時蒸魚、蒸肉／豆腐、蒸青菜，一次出爐。
+              </p>
+
+              <div class="filter-group">
+                <label class="filter-label">🍽️ 飲食選擇</label>
+                <div class="chip-row" id="stDietChips">
+                  <button type="button" class="chip active" data-st-diet="all">🍽️ 葷素不限</button>
+                  <button type="button" class="chip" data-st-diet="meat">🍖 葷食無油蒸</button>
+                  <button type="button" class="chip" data-st-diet="veg">🥬 素食無油蒸</button>
+                </div>
+              </div>
+              <div data-veg-slot="steamer"></div>
+              <div data-avoid-slot="steamer"></div>
+
+              <div class="filter-group">
+                <label class="filter-label">⬇️ 電鍋底層內鍋要煮什麼？</label>
+                <div class="chip-row" id="stBaseChips">
+                  <button type="button" class="chip active" data-st-base="soup">🍲 底鍋煲湯</button>
+                  <button type="button" class="chip" data-st-base="rice">🍚 底鍋高麗菜炊飯</button>
+                </div>
+              </div>
+
+              <div class="filter-group">
+                <label class="filter-label">📚 上方蒸架要疊幾層菜？（無油蒸主菜＋蒸青菜）</label>
+                <div class="chip-row" id="stRackCountChips">
+                  <button type="button" class="chip" data-st-racks="1">1 層蒸菜（1湯＋1菜）</button>
+                  <button type="button" class="chip active" data-st-racks="2">2 層蒸架（1湯＋2菜）</button>
+                  <button type="button" class="chip" data-st-racks="3">3 層大滿貫（1湯＋3菜）</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card combo-stage-card">
+              <div class="combo-stage-head">
+                <div>
+                  <h3 id="steamerStageTitle">電鍋一鍋多菜・零油煙蒸煮搭配</h3>
+                  <p class="muted sm-text">點選任一層料理的「🔄 換這層」即可單獨替換，點擊料理可看電鍋水量與步驟。</p>
+                </div>
+                <button type="button" id="generateSteamerBtn" class="primary-btn">✨ 重配一鍋疊煮</button>
+              </div>
+
+              <div id="steamerTimingNote" class="steamer-timing-note"></div>
+              <div id="steamerResultArea" class="combo-result-area"></div>
+
+              <div class="combo-stage-footer">
+                <button type="button" id="stAssignDayBtn" class="primary-btn lg">📅 整鍋加入一週菜單</button>
+                <button type="button" id="stCookTodayBtn" class="secondary-btn">✓ 決定今天煮這鍋</button>
+                <button type="button" id="stShareBtn" class="line-share-btn">📤 分享菜單（LINE）</button>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -552,6 +828,8 @@
             <div class="chip-row" id="libraryMealChips">
               <button class="chip active" data-meal="all">全部類型</button>
               <button class="chip" data-meal="main">🌙 主菜正餐</button>
+              <button class="chip" data-meal="onebowl">🍜 一碗麵／燉飯</button>
+              <button class="chip" data-meal="steamer">⚡ 電鍋無油蒸</button>
               <button class="chip" data-meal="greens">🥬 炒燙青菜</button>
               <button class="chip" data-meal="side">🥗 開胃小菜</button>
               <button class="chip" data-meal="banquet">🏮 辦桌大菜</button>
@@ -566,7 +844,7 @@
             </div>
             <div class="chip-row" id="libraryCuisineChips"></div>
             <div data-veg-slot="library"></div>
-            <div class="muted sm-text" id="libraryCountInfo">共 228 道菜譜</div>
+            <div class="muted sm-text" id="libraryCountInfo">共 246 道菜譜</div>
           </div>
 
           <div id="recipeGrid" class="recipe-grid"></div>
@@ -616,7 +894,7 @@
       </section>
 
       <footer class="app-footer">
-        <span id="appVersionText">今晚煮什麼？ v2.7 · 228 道內建食譜</span>
+        <span id="appVersionText">今晚煮什麼？ v2.8 · 246 道內建食譜</span>
         <span aria-hidden="true">·</span>
         <button id="checkUpdateBtn" class="footer-link-btn" type="button">🔄 檢查更新</button>
       </footer>
